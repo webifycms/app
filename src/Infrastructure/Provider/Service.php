@@ -13,18 +13,21 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Provider;
 
-use Webify\Base\Infrastructure\Contract\ServiceProviderInterface;
+use App\Infrastructure\Container\ServiceDefinitions;
+use Webify\Base\Infrastructure\Contract\Provider\ServiceInterface;
 
 /**
- * Register container definitions service provider.
+ * The application service provider gives the application services.
  */
-final class RegisterContainerDefinitions implements ServiceProviderInterface
+final class Service implements ServiceInterface
 {
 	/**
 	 * {@inheritDoc}
 	 */
 	public function getDefinitions(): array
 	{
-		return require __DIR__ . '/../definitions.php';
+		return [
+			...ServiceDefinitions::getDefinitions(),
+		];
 	}
 }

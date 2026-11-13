@@ -10,6 +10,8 @@ Thumbs.db
 # composer
 /vendor/
 composer.phar
+composer.local.json
+composer.local.lock
 
 # Mac DS_Store Files
 .DS_Store
@@ -20,3 +22,6 @@ composer.phar
 
 # env files
 .env
+
+# published static assets (content-hashed directories written by the asset publisher)
+/public/assets/

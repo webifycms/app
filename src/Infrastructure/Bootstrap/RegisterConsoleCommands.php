@@ -11,27 +11,33 @@
  */
 declare(strict_types=1);
 
-namespace App\Infrastructure\Provider;
+namespace App\Infrastructure\Bootstrap;
 
-use App\Infrastructure\Presentation\Console\Command\Home;
+use App\Infrastructure\Presentation\Console\Command\{Home, PublishAssets};
 use Psr\Container\ContainerInterface;
 use Symfony\Component\Console\Application as ConsoleApplication;
-use Webify\Base\Infrastructure\Contract\BootstrapServiceProviderInterface;
+use Webify\Base\Infrastructure\Contract\Bootstrap\BootstrapperInterface;
 
 /**
- * Register console commands.
+ * Adds the site's console commands.
  */
-final class RegisterConsoleCommands implements BootstrapServiceProviderInterface
+final class RegisterConsoleCommands implements BootstrapperInterface
 {
 	/**
-	 * {@inheritDoc}
+	 * Adds the commands, taking those with dependencies from the container.
 	 */
 	public function bootstrap(ContainerInterface $container): void
 	{
+		/** @var ConsoleApplication $consoleApplication */
 		$consoleApplication = $container->get(ConsoleApplication::class);
+
+		/** @var PublishAssets $publishAssets */
+		$publishAssets = $container->get(PublishAssets::class);
 
 		$consoleApplication->addCommands([
 			new Home(),
+			// Resolved from the container because it has constructor dependencies.
+			$publishAssets,
 		]);
 	}
 }

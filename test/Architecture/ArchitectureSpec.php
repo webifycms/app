@@ -25,6 +25,15 @@ use PHPat\Test\PHPat;
  * Contract is a shared kernel that can be referenced by all layers.
  * Infrastructure implements Domain interfaces (Dependency Inversion).
  *
+ * NOTE: `App\Application` now holds a real use case (`App\Application\Assets`), so the
+ * Application rule below is **live** and fails on any reference to `App\Infrastructure`.
+ * The Domain rule is still inert — `App\Domain` has no classes — and passes vacuously, which
+ * is a false green: it proves nothing until that layer gains its first class.
+ *
+ * Do not mistake a green run here for blanket architectural enforcement; when a rule's
+ * namespace is empty, prove it bites by injecting a temporary violation and checking that
+ * `composer analyse` reports a `phpat.` error, then revert.
+ *
  * @internal
  */
 final class ArchitectureSpec

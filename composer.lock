@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "256a59bea4ba7199bc3acb33f123ff11",
+    "content-hash": "44b061e1d142255f9787d55845981dd2",
     "packages": [
         {
             "name": "brick/math",
@@ -4288,17 +4288,11 @@
         },
         {
             "name": "webifycms/ext-base",
-            "version": "v0.1.0.alpha.2",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/webifycms/ext-base.git",
-                "reference": "4dbb69b097761f1614e876013a31910bf57bd0d3"
-            },
+            "version": "0.1.0-alpha",
             "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/webifycms/ext-base/zipball/4dbb69b097761f1614e876013a31910bf57bd0d3",
-                "reference": "4dbb69b097761f1614e876013a31910bf57bd0d3",
-                "shasum": ""
+                "type": "path",
+                "url": "../extensions/ext-base",
+                "reference": "c3e105fafef3d67c48654d0bdf13aeb319ccd63f"
             },
             "require": {
                 "illuminate/database": "^13.12",
@@ -4310,6 +4304,7 @@
                 "nyholm/psr7-server": "^1.1",
                 "php": ">=8.4",
                 "php-di/php-di": "^7.1",
+                "psr/cache": "^3.0",
                 "psr/container": "^2.0",
                 "psr/event-dispatcher": "^1.0",
                 "psr/http-factory": "^1.1",
@@ -4340,7 +4335,29 @@
                     "Webify\\Base\\": "src/"
                 }
             },
-            "notification-url": "https://packagist.org/downloads/",
+            "autoload-dev": {
+                "psr-4": {
+                    "Webify\\Base\\Test\\": "test/"
+                }
+            },
+            "scripts": {
+                "analyse": [
+                    "phpstan"
+                ],
+                "sniff": [
+                    "php-cs-fixer fix --show-progress=dots --diff --dry-run"
+                ],
+                "test": [
+                    "phpunit test"
+                ],
+                "code-check": [
+                    "@analyse",
+                    "@sniff"
+                ],
+                "code-format": [
+                    "php-cs-fixer fix --show-progress=dots"
+                ]
+            },
             "license": [
                 "MIT"
             ],
@@ -4351,11 +4368,61 @@
                 }
             ],
             "description": "The WebifyCMS base extension serves as the foundation for the entire application, holding abstractions and reusable components. It is adjusted as needed when new features are introduced.",
-            "support": {
-                "issues": "https://github.com/webifycms/ext-base/issues",
-                "source": "https://github.com/webifycms/ext-base/tree/v0.1.0.alpha.2"
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
+            "name": "webifycms/theme-canvas",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../themes/theme-canvas",
+                "reference": "ec9587c2b936bfc79f04d70eb70aca5c2005fa82"
             },
-            "time": "2026-06-29T07:22:21+00:00"
+            "require": {
+                "php": ">=8.4",
+                "webifycms/ext-base": "^0.1.0-alpha"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^13.1",
+                "roave/security-advisories": "dev-latest",
+                "webifycms/dev-tools": "^1.2"
+            },
+            "type": "webifycms-theme",
+            "autoload": {
+                "psr-4": {
+                    "Webify\\Canvas\\": "src/"
+                }
+            },
+            "scripts": {
+                "analyse": [
+                    "phpstan"
+                ],
+                "sniff": [
+                    "php-cs-fixer fix --show-progress=dots --diff --dry-run"
+                ],
+                "test": [
+                    "phpunit test"
+                ],
+                "code-check": [
+                    "@analyse",
+                    "@sniff"
+                ],
+                "code-format": [
+                    "php-cs-fixer fix --show-progress=dots"
+                ]
+            },
+            "authors": [
+                {
+                    "name": "Mohammed Shifreen",
+                    "email": "mshifreen@gmail.com"
+                }
+            ],
+            "description": "The official WebifyCMS default and base theme, a clean foundation for building anything.",
+            "transport-options": {
+                "relative": true
+            }
         }
     ],
     "packages-dev": [
@@ -9686,7 +9753,8 @@
     "aliases": [],
     "minimum-stability": "dev",
     "stability-flags": {
-        "roave/security-advisories": 20
+        "roave/security-advisories": 20,
+        "webifycms/theme-canvas": 20
     },
     "prefer-stable": true,
     "prefer-lowest": false,

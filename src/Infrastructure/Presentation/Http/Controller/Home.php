@@ -13,34 +13,21 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Presentation\Http\Controller;
 
-use App\Infrastructure\Service\TemplateRenderer;
-use Psr\Http\Message\{ResponseFactoryInterface, ResponseInterface, ServerRequestInterface, StreamFactoryInterface};
+use Psr\Http\Message\{ResponseInterface, ServerRequestInterface};
+use Webify\Base\Infrastructure\Presentation\Http\Controller\Controller;
 
 /**
- * Home controller, just an example controller. It renders the home page.
+ * Shows the home page.
  */
-final readonly class Home
+final readonly class Home extends Controller
 {
 	/**
-	 * The constructor.
-	 */
-	public function __construct(
-		private ResponseFactoryInterface $responseFactory,
-		private StreamFactoryInterface $streamFactory,
-		private TemplateRenderer $templateRenderer,
-	) {}
-
-	/**
-	 * Handles the HTTP request/response lifecycle of the home page.
+	 * Shows the home page.
 	 */
 	public function __invoke(ServerRequestInterface $request): ResponseInterface
 	{
-		$body     = $this->templateRenderer->render('home.html.php');
-		$response = $this->responseFactory->createResponse(200);
-
-		return $response
-			->withBody($this->streamFactory->createStream($body))
-			->withHeader('Content-Type', 'text/html; charset=utf-8')
-		;
+		// The page comes from the theme, and files are looked for in the
+		// places the theme says to look.
+		return $this->render('home');
 	}
 }

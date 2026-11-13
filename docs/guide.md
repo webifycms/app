@@ -26,13 +26,18 @@ providers, extensions, kernels, controllers, and error handling.
     - [Container Builder Interface](#container-builder-interface)
     - [PHP-DI Builder](#php-di-builder)
 - [Service Providers](#service-providers)
-    - [ServiceProviderInterface](#serviceproviderinterface)
-    - [BootstrapServiceProviderInterface](#bootstrapserviceproviderinterface)
+    - [ServiceInterface](#serviceinterface)
+    - [BootstrapperInterface](#bootstrapperinterface)
     - [Registration Methods](#registration-methods)
     - [Constructor Constraints](#constructor-constraints)
 - [Extensions](#extensions)
     - [Extension Interface](#extension-interface)
     - [Registration](#registration)
+- [Assets](#assets)
+    - [The Asset Directory](#the-asset-directory)
+    - [The Import Map](#the-import-map)
+    - [Publishing](#publishing)
+    - [Referencing an Asset](#referencing-an-asset)
 - [Kernels](#kernels)
     - [HTTP Kernel](#http-kernel)
     - [Console Kernel](#console-kernel)
@@ -196,12 +201,13 @@ $app = new Application($config, $environment);
 
 ### Phase 2: Bootstrap
 
-Build the DI container and run bootstrap providers. Providers must be
-registered *before* bootstrapping.
+Build the DI container and run bootstrappers. Providers and bootstrappers must
+be registered *before* bootstrapping.
 
 ```php
 $app->registerProvider(new MyServiceProvider());
-$app->bootstrap(new PhpDiContainerBuilder());
+$app->registerBootstrapper(new MyBootstrapper());
+$app->bootstrap(new PhpDiBuilder());
 ```
 
 ### Phase 3: Run
@@ -217,12 +223,13 @@ $app->runConsole();  // CLI (returns exit code)
 
 ## Container Building
 
-The container is built by implementations of `ContainerBuilderInterface`.
+The container is built by implementations of
+`Webify\Base\Infrastructure\Contract\Container\BuilderInterface`.
 
 ### Container Builder Interface
 
 ```php
-interface ContainerBuilderInterface
+interface BuilderInterface
 {
     public function build(Application $app): ContainerInterface;
 }
@@ -230,21 +237,22 @@ interface ContainerBuilderInterface
 
 ### PHP-DI Builder
 
-The default is `PhpDiContainerBuilder`, which uses PHP-DI. The builder
-receives the `Application` instance, giving it access to the config,
-environment, and any previously registered providers:
+The default is `PhpDiBuilder`, which uses PHP-DI. The builder receives the
+`Application` instance, giving it access to the config, environment, and any
+previously registered providers and bootstrappers:
 
 - Autowiring is enabled
 - `ConfigInterface` and `Environment` are pre-registered as shared services
-- Provider definitions are loaded from the `providers` config array
-- Extension providers are loaded from the `extensions` config array
+- Service definitions are loaded from the `providers` config array
+- Bootstrappers are registered from the `bootstrappers` config array
+- Extension providers and bootstrappers are loaded from the `extensions` config array
 - In production mode, compilation and proxy file generation are enabled,
   writing to the cache path defined in config
 
 ```php
-use Webify\Base\Infrastructure\Container\PhpDiContainerBuilder;
+use Webify\Base\Infrastructure\Container\PhpDiBuilder;
 
-$app->bootstrap(new PhpDiContainerBuilder());
+$app->bootstrap(new PhpDiBuilder());
 ```
 
 After bootstrapping, the PSR-11 container is available anywhere in your
@@ -274,17 +282,19 @@ final readonly class SomeService
 
 ## Service Providers
 
-Service providers allow extensions to register container definitions and
-perform bootstrapping logic. Two interfaces are available.
+Two contracts split the work: a **service provider** contributes container
+definitions before the container is built, and a **bootstrapper** runs once it
+has been built.
 
-### ServiceProviderInterface
+### ServiceInterface
 
-Provides container definitions **before** the container is built:
+`Webify\Base\Infrastructure\Contract\Provider\ServiceInterface` provides
+container definitions **before** the container is built:
 
 ```php
-use Webify\Base\Infrastructure\Contract\ServiceProviderInterface;
+use Webify\Base\Infrastructure\Contract\Provider\ServiceInterface;
 
-final class MyProvider implements ServiceProviderInterface
+final class MyProvider implements ServiceInterface
 {
     public function getDefinitions(): array
     {
@@ -295,17 +305,18 @@ final class MyProvider implements ServiceProviderInterface
 }
 ```
 
-### BootstrapServiceProviderInterface
+### BootstrapperInterface
 
-Performs bootstrapping **after** the container is built (routes, middleware,
-commands, listeners):
+`Webify\Base\Infrastructure\Contract\Bootstrap\BootstrapperInterface` performs
+bootstrapping **after** the container is built (routes, middleware, commands,
+listeners):
 
 ```php
-use Webify\Base\Infrastructure\Contract\BootstrapServiceProviderInterface;
+use Webify\Base\Infrastructure\Contract\Bootstrap\BootstrapperInterface;
 use Psr\Container\ContainerInterface;
 use League\Route\Router;
 
-final class MyBootstrapProvider implements BootstrapServiceProviderInterface
+final class MyBootstrapper implements BootstrapperInterface
 {
     public function bootstrap(ContainerInterface $container): void
     {
@@ -316,61 +327,75 @@ final class MyBootstrapProvider implements BootstrapServiceProviderInterface
 ```
 
 A single class may implement both interfaces. The base extension's
-`BaseServiceProvider` implements `ServiceProviderInterface` and delegates
-definition loading to the central `definitions.php` file:
+`Webify\Base\Infrastructure\Provider\Service` implements `ServiceInterface` and
+merges the kernel's definition groups (HTTP, console, events, logging, services)
+into one set:
 
 ```php
-final readonly class BaseServiceProvider implements ServiceProviderInterface
+final class Service implements ServiceInterface
 {
     public function getDefinitions(): array
     {
-        return require __DIR__ . '/../definitions.php';
+        return [
+            ...HttpDefinitions::getDefinitions(),
+            ...ConsoleDefinitions::getDefinitions(),
+            ...EventDefinitions::getDefinitions(),
+            ...LoggingDefinitions::getDefinitions(),
+            ...ServiceDefinitions::getDefinitions(),
+        ];
     }
 }
 ```
 
 ### Registration Methods
 
-Providers can reach the application in two ways:
+Providers and bootstrappers can reach the application in two ways:
 
-**Direct registration** — passed as an instance to `$app->registerProvider()`.
-The provider may have any constructor dependencies because you construct it
-yourself:
+**Direct registration** — passed as an instance to `$app->registerProvider()` or
+`$app->registerBootstrapper()`. The object may have any constructor dependencies
+because you construct it yourself:
 
 ```php
 $app->registerProvider(new MyProvider($someDependency));
+$app->registerBootstrapper(new MyBootstrapper($someDependency));
 ```
 
-**Config autodiscovery** — listed in the `providers` config array as a
-class-string. The container builder instantiates them with `new $class()`.
+**Config autodiscovery** — listed as class-strings in the `providers` and
+`bootstrappers` config arrays. The container builder instantiates them with
+`new $class()`.
 
 ```php
 $config = new Config([
     'providers' => [
         MyProvider::class,
     ],
+    'bootstrappers' => [
+        MyBootstrapper::class,
+    ],
 ]);
 ```
 
 ### Constructor Constraints
 
-Providers listed in the config `providers` array **must have a parameterless
-constructor** (or no explicit constructor at all) since the builder does not
-resolve their dependencies from the container.
+Providers listed in the config `providers` array and bootstrappers listed in the
+`bootstrappers` array **must have a parameterless constructor** (or no explicit
+constructor at all) since the builder does not resolve their dependencies from
+the container.
 
-The same applies to providers returned by an extension's `getProviders()` —
-they are also instantiated with `new $class()` and must have no required
-constructor parameters.
+The same applies to what an extension returns from `getProviders()` and
+`getBootstrappers()` — they are also instantiated with `new $class()` and must
+have no required constructor parameters.
 
-If a provider needs container services, it pulls them from the `ContainerInterface`
-argument passed to `bootstrap()` — not from its own constructor.
+If a bootstrapper needs container services, it pulls them from the
+`ContainerInterface` argument passed to `bootstrap()` — not from its own
+constructor.
 
-Providers are registered before bootstrapping:
+Everything is registered before bootstrapping:
 
 ```php
-$app->registerProvider(new BaseServiceProvider());
 $app->registerProvider(new MyProvider());
-$app->bootstrap(new PhpDiContainerBuilder());
+$app->registerBootstrapper(new MyBootstrapper());
+$app->bootstrap(new PhpDiBuilder());
 ```
 
 ---
@@ -384,8 +409,9 @@ Extensions represent reusable packages that bundle multiple service providers.
 They implement `ExtensionInterface`:
 
 ```php
-use Webify\Base\Infrastructure\Contract\ExtensionInterface;
-use Webify\Base\Infrastructure\Contract\ServiceProviderInterface;
+use Webify\Base\Infrastructure\Contract\Bootstrap\BootstrapperInterface;
+use Webify\Base\Infrastructure\Contract\Extension\ExtensionInterface;
+use Webify\Base\Infrastructure\Contract\Provider\ServiceInterface;
 
 final class MyExtension implements ExtensionInterface
 {
@@ -394,16 +420,29 @@ final class MyExtension implements ExtensionInterface
         return 'my_extension';
     }
 
+    public function getSlug(): string
+    {
+        return 'my-extension';
+    }
+
     public function getName(): string
     {
         return 'My Extension';
     }
 
-    /** @return array<class-string<BootstrapServiceProviderInterface|ServiceProviderInterface>> */
+    /** @return list<BootstrapperInterface> */
+    public function getBootstrappers(): array
+    {
+        return [
+            new MyExtensionBootstrapper(),
+        ];
+    }
+
+    /** @return list<ServiceInterface> */
     public function getProviders(): array
     {
         return [
-            MyExtensionServiceProvider::class,
+            new MyExtensionServiceProvider(),
         ];
     }
 
@@ -413,6 +452,11 @@ final class MyExtension implements ExtensionInterface
     }
 }
 ```
+
+An extension also reports where its templates and files live: `getTemplatePath()`
+is the folder searched for its views, `getRootPath()` locates the conventional
+`assets/` directory, and `getAssetsProvider()` is only for files published from
+somewhere else (return `null` for the ordinary case).
 
 ### Registration
 
@@ -426,9 +470,102 @@ $config = new Config([
 ]);
 ```
 
-During container building, each extension's providers are instantiated,
-registered, and their definitions added to the container — just like
-directly registered providers.
+During container building, each extension's bootstrappers are registered and
+each of its providers' definitions is added to the container — just like
+directly registered ones.
+
+---
+
+## Assets
+
+There is **no bundler** in the stack: every owner — the application, a theme, an
+extension — ships plain files and the kernel serves them. Nothing about assets is
+declared in PHP or in a manifest.
+
+### The Asset Directory
+
+An owner ships assets at a conventional path: `<package-root>/assets/`. The kernel
+discovers it for the application, the active theme, the default theme and every
+configured extension; an owner without such a directory is simply skipped. For an
+extension, `<package-root>` comes from `ExtensionInterface::getRootPath()`.
+
+```
+extensions/ext-admin/
+└── assets/
+    ├── assets.php          # optional import map (never published)
+    ├── css/admin.css
+    └── js/dashboard.js
+```
+
+Two things are never copied into the web root: `assets.php` (executable PHP) and
+dotfiles. Everything else is published verbatim.
+
+### The Import Map
+
+Browsers have no bare specifiers — `import Alpine from 'alpinejs'` needs a mapping.
+Declare one beside the assets in `assets/assets.php`:
+
+```php
+<?php
+declare(strict_types=1);
+
+return [
+    'imports' => [
+        'alpinejs' => 'vendor/alpine.esm.js',
+    ],
+];
+```
+
+Targets are relative to the owner's published directory. The kernel resolves each
+target through the same pipeline as `asset()`, merges the maps in ladder order
+(first declaration wins) and the layout emits the result with `$view->importMap()`
+in `<head>`, ahead of any module that imports a bare specifier. Declare `assets.php`
+only when you need a bare specifier; a plain `<script type="module">` needs nothing.
+
+### Publishing
+
+Publishing is a command, not a request step — the application does **zero**
+filesystem work at bootstrap:
+
+```bash
+php bin/console assets:publish
+```
+
+It walks the ladder and copies each owner's `assets/` to
+`public/assets/<hash>/`, where `<hash>` derives from the owner id alone (`app`,
+`canvas`, `webifycms-admin`, …), so the directory is stable across edits and version
+bumps. The command is idempotent. **A deployment that skips it serves no assets.**
+
+Publishing is deliberately not a Composer hook: it writes into the web root, and a
+`composer install` should not do that. Run it explicitly after installing and after
+any asset change.
+
+### Referencing an Asset
+
+Inside a template, `$view->asset()` returns a URL and
+`$view->assetEntrypoint()` a complete tag for a stylesheet or module:
+
+```php
+<?= $view->asset('css/style.css') ?>
+<?= $view->assetEntrypoint('js/app.js') ?>                       // any owner
+<?= $view->assetEntrypoint('webifycms-admin:js/dashboard.js') ?> // pinned
+```
+
+Unpinned names walk the asset ladder — application → active theme → default theme →
+configured extensions — and commit to the first owner that publishes the file, so an
+application overrides the theme and the theme overrides every extension. `owner:path`
+pins one owner and resolves there only: an unknown id raises
+`AssetProviderNotFoundException` and a missing file `AssetNotFoundException`, never a
+silent fallback.
+
+Entry-point URLs carry a content hash (`?v=…`), so a changed file gets a new URL and
+a browser cache cannot survive it.
+
+An extension that wants its own look rather than the theme's wraps its view in
+`data-ext="<id>"`, which switches off the theme's classless element base inside that
+subtree. The full styling contract — the component vocabulary, the `--canvas-*`
+tokens and the exclusion rules — is documented in
+`themes/theme-canvas/docs/ui-contract.md`.
 
 ---
 
@@ -447,7 +584,7 @@ In debug mode non-404 exceptions are re-thrown so a development tool like
 Whoops can render a diagnostic page:
 
 ```php
-// Registered automatically as 'httpKernel' in definitions.php
+// Registered by interface in ext-base's HttpDefinitions
 $app->run();
 ```
 
@@ -457,7 +594,7 @@ $app->run();
 application and runs it:
 
 ```php
-// Registered automatically as 'consoleKernel' in definitions.php
+// Registered by interface in ext-base's ConsoleDefinitions
 $app->runConsole(); // returns exit code
 ```
 
@@ -504,7 +641,8 @@ final readonly class Home
 
 ### Registration
 
-Controllers are registered as routes inside a `BootstrapServiceProvider`:
+Controllers are registered as routes inside a `BootstrapperInterface`
+implementation:
 
 ```php
 public function bootstrap(ContainerInterface $container): void
@@ -521,7 +659,7 @@ it — just type-hint it in the controller's constructor.
 
 ## Error Handling
 
-Error handling is managed through `Webify\Base\Infrastructure\Contract\ErrorHandlerInterface`.
+Error handling is managed through `Webify\Base\Infrastructure\Contract\Error\ErrorHandlerInterface`.
 
 ### Error Handler Interface
 
@@ -559,8 +697,9 @@ The following is the actual bootstrap sequence used by the application's
 entry point (`public/index.php`):
 
 ```php
+use App\Dev\BootstrapperForDevelopment;
 use Dotenv\Dotenv;
-use Webify\Base\Infrastructure\Container\PhpDiContainerBuilder;
+use Webify\Base\Infrastructure\Container\PhpDiBuilder;
 use Webify\Base\Infrastructure\Environment\Environment;
 use Webify\Base\Infrastructure\Service\{Application, Config};
 
@@ -576,22 +715,24 @@ $environment = Environment::prepare($config);
 // 3. Application
 $app = new Application($config, $environment);
 
-// 4. Register additional providers (e.g. development-only)
-// Core providers (BaseServiceProvider) are auto-discovered from
-// the config 'providers' array during bootstrap
-$app->registerProvider(new DevelopmentServiceProvider());
+// 4. Register additional bootstrappers (e.g. development-only)
+// Core providers and bootstrappers are auto-discovered from the config
+// 'providers' and 'bootstrappers' arrays during bootstrap
+if ($environment->isDevelopment()) {
+    $app->registerBootstrapper(new BootstrapperForDevelopment());
+}
 
-// 5. Bootstrap (builds container, runs bootstrap providers)
-$app->bootstrap(new PhpDiContainerBuilder());
+// 5. Bootstrap (builds container, runs bootstrappers)
+$app->bootstrap(new PhpDiBuilder());
 
 // 6. Run
 $app->run();
 ```
 
-Core service providers (including `BaseServiceProvider`) are loaded
-automatically from the config's `providers` array, so direct registration
-via `registerProvider()` is only needed for providers outside that list
-(such as environment-specific ones).
+Core providers and bootstrappers (including the base extension's `Service` and
+the app's route/console/assets registration) are loaded automatically from the
+config's `providers` and `bootstrappers` arrays, so direct registration is only
+needed for objects outside those lists (such as environment-specific ones).
 
 ---
 

@@ -14,23 +14,15 @@ declare(strict_types=1);
 namespace App\Dev;
 
 use Psr\Container\ContainerInterface;
-use Webify\Base\Infrastructure\Contract\{BootstrapServiceProviderInterface, ServiceProviderInterface};
+use Webify\Base\Infrastructure\Contract\Bootstrap\BootstrapperInterface;
 use Whoops\Handler\PrettyPageHandler;
 use Whoops\Run;
 
 /**
- * Development service provider that registers the Whoops error handler only in development mode.
+ * Adds better error pages while developing the site.
  */
-final class DevelopmentServiceProvider implements ServiceProviderInterface, BootstrapServiceProviderInterface
+final class BootstrapperForDevelopment implements BootstrapperInterface
 {
-	/**
-	 * {@inheritDoc}
-	 */
-	public function getDefinitions(): array
-	{
-		return [];
-	}
-
 	/**
 	 * {@inheritDoc}
 	 */

@@ -11,14 +11,18 @@
  */
 declare(strict_types=1);
 
-use App\Infrastructure\Presentation\Http\Controller\Home;
-use League\Route\Router;
+namespace App\Application\Assets;
 
 /**
- * Define the routes for the application.
- *
- * @param Router $router the router instance
+ * Input of the assets publishing use case, built from the command line.
  */
-return static function (Router $router) {
-	$router->map('GET', '/', Home::class);
-};
+final readonly class PublishAssetsDto
+{
+	/**
+	 * @param list<string> $extensions
+	 */
+	public function __construct(
+		public ?string $theme = null,
+		public array $extensions = [],
+	) {}
+}
