@@ -6,28 +6,29 @@
  *
  * @see https://webifycms.com
  *
- * @copyright Copyright (c) 2023 WebifyCMS
+ * @copyright Copyright (c) 2023 - Present WebifyCMS
  * @license https://webifycms.com/license
  * @author Mohammed Shifreen <mshifreen@gmail.com>
  */
 declare(strict_types=1);
 
 use Dotenv\Dotenv;
-use Webify\Base\Infrastructure\Container\PhpDiContainerBuilder;
+use Webify\Base\Infrastructure\Container\PhpDiBuilder;
+use Webify\Base\Infrastructure\Contract\Bootstrap\BootstrapContext;
 use Webify\Base\Infrastructure\Environment\Environment;
 use Webify\Base\Infrastructure\Service\{Application, Config};
 
-// Register Composer autoloader
+// Bring in the autoloaded classes.
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-// Load environment variables from .env file
+// Load values from .env if present.
 Dotenv::createImmutable(__DIR__ . '/..')->safeLoad();
 
-// Load configuration and create application instance
+// Read the settings and set up the application.
 $config      = new Config(require __DIR__ . '/../config/config.php');
 $environment = Environment::prepare($config);
 $app         = new Application($config, $environment);
 
-// Bootstrap application and run it
-$app->bootstrap(new PhpDiContainerBuilder());
+// Start the application for the console.
+$app->bootstrap(new PhpDiBuilder(), BootstrapContext::Console);
 $app->runConsole();

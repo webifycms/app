@@ -18,7 +18,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * Home command, just an example command. It outputs a message to the console.
+ * Prints a message.
  */
 #[AsCommand(
 	name: 'app:home',
@@ -27,7 +27,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 final class Home
 {
 	/**
-	 * Executes the command.
+	 * Prints the message.
 	 */
 	public function __invoke(OutputInterface $output): int
 	{
@@ -37,7 +37,7 @@ final class Home
 	}
 
 	/**
-	 * Returns a message to be output to the console.
+	 * The message to print.
 	 */
 	private function message(): string
 	{

@@ -11,14 +11,21 @@
  */
 declare(strict_types=1);
 
+namespace App\Infrastructure\Presentation\Http;
+
 use App\Infrastructure\Presentation\Http\Controller\Home;
-use League\Route\Router;
+use Webify\Base\Infrastructure\Contract\Routing\{RouterInterface, RoutesInterface};
 
 /**
- * Define the routes for the application.
- *
- * @param Router $router the router instance
+ * The site's main routes.
  */
-return static function (Router $router) {
-	$router->map('GET', '/', Home::class);
-};
+final class Routes implements RoutesInterface
+{
+	/**
+	 * {@inheritDoc}
+	 */
+	public function register(RouterInterface $router): void
+	{
+		$router->get('/', Home::class);
+	}
+}

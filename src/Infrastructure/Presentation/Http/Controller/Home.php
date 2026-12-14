@@ -13,34 +13,39 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Presentation\Http\Controller;
 
-use App\Infrastructure\Service\TemplateRenderer;
-use Psr\Http\Message\{ResponseFactoryInterface, ResponseInterface, ServerRequestInterface, StreamFactoryInterface};
+use Psr\Http\Message\{ResponseInterface, ServerRequestInterface};
+use Webify\Base\Infrastructure\Presentation\Http\Controller\Controller;
 
 /**
- * Home controller, just an example controller. It renders the home page.
+ * Shows the home page.
  */
-final readonly class Home
+final readonly class Home extends Controller
 {
 	/**
-	 * The constructor.
-	 */
-	public function __construct(
-		private ResponseFactoryInterface $responseFactory,
-		private StreamFactoryInterface $streamFactory,
-		private TemplateRenderer $templateRenderer,
-	) {}
-
-	/**
-	 * Handles the HTTP request/response lifecycle of the home page.
+	 * Shows the home page.
+	 *
+	 * The page is the active theme's `home` template, so the words below are
+	 * the only thing the application supplies; the theme decides how they
+	 * look.
 	 */
 	public function __invoke(ServerRequestInterface $request): ResponseInterface
 	{
-		$body     = $this->templateRenderer->render('home.html.php');
-		$response = $this->responseFactory->createResponse(200);
-
-		return $response
-			->withBody($this->streamFactory->createStream($body))
-			->withHeader('Content-Type', 'text/html; charset=utf-8')
-		;
+		return $this->render('home', [
+			'page'     => ['title' => 'WebifyCMS, a content management system built to grow.'],
+			'features' => [
+				[
+					'title' => 'Extensible',
+					'body'  => 'Add only the pieces a site needs, and leave the rest out.',
+				],
+				[
+					'title' => 'Modular',
+					'body'  => 'Every part is a package, so it can be replaced on its own.',
+				],
+				[
+					'title' => 'Open source',
+					'body'  => 'Released under the MIT licence, with nothing held back.',
+				],
+			],
+		]);
 	}
 }

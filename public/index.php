@@ -11,28 +11,28 @@
  */
 declare(strict_types=1);
 
-use App\Dev\DevelopmentServiceProvider;
+use App\Dev\BootstrapperForDevelopment;
 use Dotenv\Dotenv;
-use Webify\Base\Infrastructure\Container\PhpDiContainerBuilder;
+use Webify\Base\Infrastructure\Container\PhpDiBuilder as ContainerBuilder;
 use Webify\Base\Infrastructure\Environment\Environment;
 use Webify\Base\Infrastructure\Service\{Application, Config};
 
-// Register Composer autoloader
+// Bring in the autoloaded classes.
 require __DIR__ . '/../vendor/autoload.php';
 
-// Load environment variables from .env file
+// Load values from .env if present.
 Dotenv::createImmutable(__DIR__ . '/..')->safeLoad();
 
-// Load configuration and create application instance
+// Read the settings and set up the application.
 $config      = new Config(require __DIR__ . '/../config/config.php');
 $environment = Environment::prepare($config);
 $app         = new Application($config, $environment);
 
-// Register development service provider if in development environment
-if ($environment->isDevelopment() && class_exists(DevelopmentServiceProvider::class)) {
-	$app->registerProvider(new DevelopmentServiceProvider());
+// In development, add the extra tools that make errors easier to see.
+if ($environment->isDevelopment()) {
+	$app->registerBootstrapper(new BootstrapperForDevelopment());
 }
 
-// Bootstrap application and run it
-$app->bootstrap(new PhpDiContainerBuilder());
+// Start the application for the web.
+$app->bootstrap(new ContainerBuilder());
 $app->run();

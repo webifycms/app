@@ -28,7 +28,7 @@ four top-level namespaces under `Webify\Base`:
 | Layer              | Namespace                    | Purpose                                                                                                                                       |
 |--------------------|------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
 | **Domain**         | `Webify\Base\Domain`         | Enterprise business rules — entities, value objects, domain events, domain services, and domain contracts (interfaces defined by the domain). |
-| **Application**    | `Webify\Base\Application`    | Application-level contracts such as `ConfigInterface`. Thin glue; no infrastructure references. |
+| **Application**    | `Webify\Base\Application`    | Use cases and their ports, such as `Assets\PublishAssetsAction` and `Service\ConfigInterface`. Thin glue; no infrastructure references. |
 | **Infrastructure** | `Webify\Base\Infrastructure` | Framework and library implementations — container, kernels, error handling, database repositories, Symfony/League integrations. |
 | **Contract**       | `Webify\Base\Contract`       | Technical utilities and interfaces (e.g. `Collection`, `KeyValueReaderInterface`, `ArraySearchHelper`) that any layer may use. Depends on no layer. |
 
@@ -162,11 +162,18 @@ between layers. The architecture tests will flag violations.
 ```
 src/
 ├── Application/
+│   ├── Assets/
+│   │   ├── ProviderInterface.php            ← A source of browser files
+│   │   ├── PublisherInterface.php           ← Copies one source into the web root
+│   │   ├── ProviderQueryInterface.php       ← Lists the sources to publish
+│   │   ├── PublishAssetsAction.php          ← Publishes every source
+│   │   └── PublishAssetsResult.php          ← What the action reports
 │   └── Service/
 │       └── ConfigInterface.php              ← Application-wide contracts
 │
 ├── Contract/
 │   ├── ArraySearchHelper.php               ← Dot-notation array access trait
+│   ├── EscaperInterface.php                 ← HTML escaping contract
 │   ├── KeyValueReaderInterface.php          ← Read-only key-value contract
 │   ├── Collection/
 │   │   └── Collection.php                  ← Generic type-safe collection
@@ -181,8 +188,7 @@ src/
 │   ├── Contract/                           ← Domain-defined interfaces
 │   │   ├── Authentication/                 ← Credentials, strategies, ACL
 │   │   ├── Authorization/                  ← Resources, subjects, rules
-│   │   ├── Identity/                       ← Password hashing
-│   │   └── Translation/                    ← i18n-ready exceptions
+│   │   └── Identity/                       ← Password hashing
 │   ├── Entity/
 │   │   └── AggregateRoot.php               ← Base aggregate with event recording
 │   ├── Event/
@@ -196,33 +202,92 @@ src/
 │
 └── Infrastructure/
     ├── Container/                          ← DI container building
-    │   ├── ContainerBuilderInterface.php
-    │   └── PhpDiContainerBuilder.php
+    │   ├── Definitions/                    ← One file per area of the kernel
+    │   │   ├── ConsoleDefinitions.php
+    │   │   ├── EventDefinitions.php
+    │   │   ├── HttpDefinitions.php
+    │   │   ├── LoggingDefinitions.php
+    │   │   └── ServiceDefinitions.php
+    │   └── PhpDiBuilder.php                ← The default container builder
     ├── Contract/                           ← Infrastructure-level contracts
-    │   ├── BootstrapServiceProviderInterface.php
-    │   ├── ErrorHandlerInterface.php
-    │   ├── ExtensionInterface.php
-    │   └── ServiceProviderInterface.php
+    │   ├── Assets/                         ← Import map, owner registry, pipeline
+    │   ├── Bootstrap/
+    │   │   ├── BootstrapContext.php
+    │   │   ├── ConsoleBootstrapperInterface.php
+    │   │   └── HttpBootstrapperInterface.php
+    │   ├── Container/
+    │   │   ├── BuilderInterface.php
+    │   │   └── DefinitionsInterface.php
+    │   ├── Error/
+    │   │   └── ErrorHandlerInterface.php
+    │   ├── Extension/
+    │   │   ├── ExtensionInterface.php
+    │   │   └── ExtensionRegistryInterface.php
+    │   ├── Http/                           ← The current request, read and write
+    │   ├── Kernel/
+    │   │   ├── ConsoleInterface.php
+    │   │   └── HttpInterface.php
+    │   ├── Provider/
+    │   │   ├── AssetsInterface.php
+    │   │   └── ServiceInterface.php
+    │   ├── Routing/
+    │   ├── Template/
+    │   │   ├── DocumentInjectorInterface.php
+    │   │   ├── LayoutResolverInterface.php
+    │   │   ├── LayoutSelection.php
+    │   │   ├── RendererInterface.php
+    │   │   └── ResolverInterface.php
+    │   ├── Theme/
+    │   ├── Url/
+    │   └── View/
+    │       └── ViewInterface.php
     ├── Environment/                        ← Runtime environment detection
     │   ├── Environment.php
     │   └── Type.php
     ├── Event/                              ← Domain event publishing (League)
     │   └── LeagueDomainEventPublisher.php
     ├── Exception/                          ← Infrastructure exceptions
-    │   ├── ApplicationException.php
-    │   └── ApplicationEnvironmentException.php
+    ├── Helper/                             ← Shared helpers (escaping)
     ├── Kernel/                             ← Entry points (HTTP, Console)
     │   ├── Http.php
     │   └── Console.php
+    ├── Presentation/
+    │   ├── Console/Command/                ← PublishAssets, ClearCache, WarmCache, ValidateTheme
+    │   └── Http/                           ← Shared controller base and middleware
     ├── Provider/                           ← Service providers
-    │   └── BaseServiceProvider.php
-    ├── Service/                            ← Implementations (config, slug, ULID)
+    │   ├── AssetsDirectory.php
+    │   └── Service.php                     ← The kernel's own provider
+    ├── Service/                            ← Implementations (config, slug, ULID, rendering, …)
     │   ├── Application.php
     │   ├── Config.php
     │   ├── SymfonyAsciiSlugify.php
     │   └── SymfonyUlidGenerator.php
-    └── definitions.php                     ← PHP-DI wiring
+    ├── Theme/                              ← Manifest reading and validation
+    └── ValueObject/                        ← Resolved templates and asset identities
 ```
+
+---
+
+## Assets
+
+The asset system is a small pipeline plus one registry, and it has **no build
+step**: every owner ships plain files under a conventional `assets/` directory.
+
+| Concern | Where | Responsibility |
+|---------|-------|----------------|
+| **Owner identity** | `Infrastructure\ValueObject\Assets\Owner` | An id (a slug) and the published directory it maps to — `Hash::identity($id)`, crc32, six hex chars. The single hashing policy. |
+| **Asset name** | `Infrastructure\ValueObject\Assets\Name` | Parses `owner:path`; validates the id charset and refuses a climbing path. |
+| **Discovery** | `OwnerRegistryInterface` | The ladder, highest priority first: application → active theme → default theme → configured extensions. A theme or extension is discovered at `<root>/assets/`. |
+| **Resolution** | `PipelineInterface` / `NativeModulePipeline` | Turns a name into a URL or an entry-point tag; `<link>` for `.css`, `<script type="module">` for `.js`, `?v=` content hash for cache-busting. |
+| **Import map** | `ImportMapInterface` | Merges each owner's `imports.json` declarations, first declaration wins. |
+| **Publishing** | `Application\Assets\PublisherInterface` | Mirrors an owner's source into `public/assets/<hash>/`, fingerprints the source, prunes stale files, and never writes anything executable (`imports.json`, dotfiles, `.php`-like extensions). |
+
+Two directions meet in the registry: **publishing** walks the ladder and copies each
+owner in turn, and **runtime resolution** walks the same ladder and commits to the
+first owner that publishes the file. The kernel's `assets:publish` command and
+`$view->asset()` therefore agree by construction. See
+[guide.md](guide.md#assets) for the developer-facing walkthrough and
+`themes/theme-canvas/docs/ui-contract.md` for the styling contract built on top.
 
 ---
 
@@ -254,11 +319,11 @@ easy to extend.
 | Pattern                  | Where                                            | Description                                                                                                                                                                                                    |
 |--------------------------|--------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **Adapter**              | `Infrastructure\Service\*`                       | Wraps library classes behind domain interfaces. `SymfonyAsciiSlugify` → `SlugifyInterface`, `SymfonyUlidGenerator` → `UlidGeneratorInterface`, `LeagueDomainEventPublisher` → `DomainEventPublisherInterface`. |
-| **Service Provider**     | `Infrastructure\Provider\*`                      | Two-phase registration: `getDefinitions()` adds container bindings, `bootstrap()` wires routes, middleware, and commands after the container is built.                                                         |
-| **Error Handler**       | `Infrastructure\Contract\ErrorHandlerInterface` | Defines a contract for generating error responses. The HTTP kernel catches exceptions, logs them, and delegates to the `ErrorHandlerInterface` implementation to produce an appropriate response.               |
-| **Builder**              | `Infrastructure\Container\PhpDiContainerBuilder` | Encapsulates the construction of a fully configured PHP-DI container: autowiring, compilation mode, provider loading, and extension discovery.                                                                 |
-| **Invokable Controller** | `Infrastructure\Presentation\Http\Controller\*`  | Controllers are single-action `__invoke(ServerRequestInterface): ResponseInterface` classes. Their only dependency is the PSR-17 factory, injected via constructor.                                             |
-| **Dependency Injection** | `Infrastructure\definitions.php`                 | Central PHP-DI definitions file that wires all PSR-7 factories, the router, logger, event dispatcher, domain event publisher, console application, and kernels.                                                |
+| **Service Provider**     | `Infrastructure\Provider\*`                      | `getDefinitions()` adds container bindings before the container is built; a separate HTTP or console bootstrapper wires routes, middleware, and commands afterwards.                                            |
+| **Error Handler**       | `Infrastructure\Contract\Error\ErrorHandlerInterface` | Defines a contract for generating error responses. The HTTP kernel catches exceptions, logs them, and delegates to the `ErrorHandlerInterface` implementation to produce an appropriate response.               |
+| **Builder**              | `Infrastructure\Container\PhpDiBuilder` | Encapsulates the construction of a fully configured PHP-DI container: autowiring, compilation mode, provider loading, and extension discovery.                                                                 |
+| **Invokable Controller** | `Infrastructure\Presentation\Http\Controller\*`  | Controllers are single-action `__invoke(ServerRequestInterface): ResponseInterface` classes extending the kernel's base `Controller`, which supplies the view and the response plumbing; a page is built with `render()`, already-rendered markup with `html()`. |
+| **Dependency Injection** | `Infrastructure\Container\Definitions\*`         | One definitions class per area of the kernel (HTTP, console, events, logging, services), merged by the kernel's provider.                                                                                      |
 
 ### Contract Layer
 

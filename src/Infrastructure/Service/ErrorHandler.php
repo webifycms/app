@@ -14,24 +14,26 @@ declare(strict_types=1);
 namespace App\Infrastructure\Service;
 
 use App\Infrastructure\Presentation\Http\Controller\Error;
-use League\Route\Http\Exception\{HttpExceptionInterface, NotFoundException};
+use League\Route\Http\Exception\HttpExceptionInterface;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Psr\Http\Message\{ResponseInterface, ServerRequestInterface};
 use Throwable;
-use Webify\Base\Infrastructure\Contract\ErrorHandlerInterface;
+use Webify\Base\Infrastructure\Contract\Error\ErrorHandlerInterface;
+use Webify\Base\Infrastructure\Contract\View\ViewInterface;
+use Webify\Base\Infrastructure\Exception\RouteNotFoundException;
 
 /**
- * Catches all uncaught exceptions within the middleware pipeline.
+ * Builds the page shown when something goes wrong.
  *
- * In debug mode it re-throws so the registered development error handler
- * (Whoops) can produce a rich diagnostic page. In production, it logs the
- * exception and emits an appropriate HTTP error response.
+ * While debugging, the error is passed on so the development error handler
+ * can show full details. Otherwise, a plain error page is shown to the
+ * visitor.
  */
 final readonly class ErrorHandler implements ErrorHandlerInterface
 {
 	public function __construct(
 		private Psr17Factory $factory,
-		private TemplateRenderer $templateRenderer,
+		private ViewInterface $view,
 	) {}
 
 	/**
@@ -41,7 +43,7 @@ final readonly class ErrorHandler implements ErrorHandlerInterface
 	{
 		$statusCode = 500;
 
-		if ($throwable instanceof NotFoundException) {
+		if ($throwable instanceof RouteNotFoundException) {
 			$statusCode = 404;
 		}
 
@@ -57,6 +59,6 @@ final readonly class ErrorHandler implements ErrorHandlerInterface
 			default => 'Error',
 		};
 
-		return new Error($this->factory, $this->templateRenderer)($request, $statusCode, $statusText);
+		return new Error($this->factory, $this->factory, $this->view)($request, $statusCode, $statusText);
 	}
 }

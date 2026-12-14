@@ -25,21 +25,27 @@
   "prefer-stable": true,
   "require": {
     "php": ">=8.4",
-    "webifycms/ext-base": "^0.1.0-alpha",
+    "webifycms/ext-base": "dev-main",
+    "webifycms/ext-admin": "dev-main",
+    "webifycms/ext-user": "dev-main",
+    "webifycms/theme-canvas": "dev-main",
     "oomphinc/composer-installers-extender": "^2.0"
   },
   "require-dev": {
-    "webifycms/dev-tools": "^1.0",
+    "webifycms/dev-tools": "^1.3",
     "phpunit/phpunit": "^13.1",
     "fakerphp/faker": "^1.24",
     "phpat/phpat": "^0.12",
-    "filp/whoops": "^2.18",
     "roave/security-advisories": "dev-latest"
   },
   "repositories": [
     {
       "type": "composer",
       "url": "https://asset-packagist.org"
+    },
+    {
+      "type": "vcs",
+      "url": "https://github.com/webifycms/theme-canvas"
     }
   ],
   "config": {
@@ -62,17 +68,24 @@
   },
   "scripts": {
     "analyse": [
-      "phpstan"
+      "phpstan analyse -c tools/phpstan.dist.neon"
     ],
     "sniff": [
-      "php-cs-fixer fix --show-progress=dots --diff --dry-run"
+      "php-cs-fixer fix --config=tools/.php-cs-fixer.dist.php --show-progress=dots --diff --dry-run"
+    ],
+    "phpcs": [
+      "phpcs --standard=tools/phpcs.xml -p src test"
     ],
     "test": [
-      "phpunit test"
+      "@assets-publish",
+      "phpunit -c tools/phpunit.dist.xml test"
     ],
-    "code-check": ["@analyse", "@sniff"],
+    "code-check": ["@analyse", "@sniff", "@phpcs"],
     "code-format": [
-      "php-cs-fixer fix --show-progress=dots"
+      "php-cs-fixer fix --config=tools/.php-cs-fixer.dist.php --show-progress=dots"
+    ],
+    "assets-publish": [
+      "php bin/console assets:publish"
     ]
   },
   "extra": {
