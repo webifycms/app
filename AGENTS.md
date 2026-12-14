@@ -99,12 +99,13 @@ extensions/, themes/              # composer symlinks (installer-paths)
 - `RegisterAssetsOwner` is the only assets work left at bootstrap, and it writes
   nothing: it registers `AppAssets` with the kernel's `OwnerRegistryInterface` as
   the ladder's first rung. Publishing still happens only in `assets:publish`.
-- Publishing is **not** wired into Composer. The `post-install-cmd` /
-  `post-update-cmd` hooks were removed deliberately: publishing writes into the
-  web root, and a deploy that has not run it should fail at request time rather
-  than a `composer install` silently doing filesystem work. `assets-publish` stays
-  available as an explicit script, and the installer and CI run `php bin/console
-  assets:publish` after installing.
+- Publishing is **not** wired into Composer's install or update hooks. The
+  `post-install-cmd` / `post-update-cmd` hooks were removed deliberately:
+  publishing writes into the web root, and a deploy that has not run it should
+  fail at request time rather than a `composer install` silently doing filesystem
+  work. `assets-publish` stays available as an explicit script, the installer
+  runs `php bin/console assets:publish` after installing, and `composer test`
+  runs it before PHPUnit so a fresh checkout is testable.
 - The application ships only what it owns. `/ui` is gone: the administration is
   the theme's reference page, and there is no development-only reference route.
 

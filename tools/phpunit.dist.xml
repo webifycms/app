@@ -25,6 +25,14 @@
          colors="true"
          testdox="true"
 >
+    <!--
+        The suite runs the site in development: production compiles the container
+        and the route cache into runtime/, so a run would depend on files left by
+        the previous one and could not be repeated on a fresh checkout.
+    -->
+    <php>
+        <env name="APP_ENV" value="development" force="true"/>
+    </php>
     <testsuites>
         <testsuite name="unit">
             <directory>../test/Unit</directory>

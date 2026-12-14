@@ -41,8 +41,9 @@ use Webify\Base\Infrastructure\Service\{Application, Config};
  * error copy — and never on hashed asset filenames or on which file a source
  * happened to supply.
  *
- * The assets must be published before this test runs (`php bin/console
- * assets:publish`); that is a build step, not part of starting the site.
+ * The assets must be published before these cases run, and `composer test` does
+ * that first (`php bin/console assets:publish`): publishing is a build step, not
+ * part of starting the site.
  *
  * @internal
  */
