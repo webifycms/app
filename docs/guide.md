@@ -3,7 +3,8 @@
 A practical walkthrough of bootstrapping, configuring, and extending a
 WebifyCMS application. This guide covers the infrastructure layer —
 everything from environment variables and configuration to service
-providers, extensions, kernels, controllers, and error handling.
+providers, extensions, assets, templates, kernels, controllers, and error
+handling.
 
 ---
 
@@ -25,9 +26,10 @@ providers, extensions, kernels, controllers, and error handling.
 - [Container Building](#container-building)
     - [Container Builder Interface](#container-builder-interface)
     - [PHP-DI Builder](#php-di-builder)
+    - [Cached Container and Deployments](#cached-container-and-deployments)
 - [Service Providers](#service-providers)
     - [ServiceInterface](#serviceinterface)
-    - [BootstrapperInterface](#bootstrapperinterface)
+    - [Bootstrappers](#bootstrappers)
     - [Registration Methods](#registration-methods)
     - [Constructor Constraints](#constructor-constraints)
 - [Extensions](#extensions)
@@ -38,11 +40,16 @@ providers, extensions, kernels, controllers, and error handling.
     - [The Import Map](#the-import-map)
     - [Publishing](#publishing)
     - [Referencing an Asset](#referencing-an-asset)
+- [Templates](#templates)
+    - [Kinds of file](#kinds-of-file)
+    - [Which file wins](#which-file-wins)
+    - [Filling a page](#filling-a-page)
 - [Kernels](#kernels)
     - [HTTP Kernel](#http-kernel)
     - [Console Kernel](#console-kernel)
 - [Controllers](#controllers)
     - [Structure](#structure)
+    - [Rendering a page](#rendering-a-page)
     - [Registration](#registration)
 - [Error Handling](#error-handling)
     - [Error Handler Interface](#error-handler-interface)
@@ -70,8 +77,7 @@ The supported variables are documented in `.env.example`:
 | `APP_NAME`    | `WebifyCMS`   | Application name                                    |
 | `APP_ID`      | `webifycms`   | Application identifier                              |
 | `APP_VERSION` | `0.0.1`       | Application version                                 |
-| `APP_ENV`     | `development` | Runtime environment (`production` or `development`) |
-| `APP_DEBUG`   | `true`        | Enable/disable debug mode                           |
+| `APP_ENV`     | `production`  | Runtime environment (`production` or `development`) |
 
 ### Setup
 
@@ -145,7 +151,7 @@ The `with()` method returns a new instance with the given configuration
 merged in, enabling immutable config overrides:
 
 ```php
-$config = $baseConfig->with(['debug' => true]);
+$config = $baseConfig->with(['id' => 'my-app']);
 ```
 
 ---
@@ -177,12 +183,12 @@ $environment->isDebugEnabled(); // controlled by config key 'debug'
 ```
 
 The config must contain an `environment` key matching one of the `Type` enum
-values (`'production'` or `'development'`). The `debug` key (boolean) enables
-verbose error output.
+values (`'production'` or `'development'`). Debug mode follows that value:
+`development` shows full error details, `production` never does.
 
-By default these values are sourced from the `.env` file via `$_ENV['APP_ENV']`
-and `$_ENV['APP_DEBUG']`. Sensible defaults are defined in `config/config.php`,
-so the application works out of the box without a `.env` file during development.
+The environment is sourced from the `.env` file via `$_ENV['APP_ENV']` and
+defaults to `production` when unset, so an install without a `.env` file does
+not expose error details. There is no debug setting to override it.
 
 ---
 
@@ -255,6 +261,31 @@ use Webify\Base\Infrastructure\Container\PhpDiBuilder;
 $app->bootstrap(new PhpDiBuilder());
 ```
 
+### Cached Container and Deployments
+
+In production the builder writes a compiled container into the configured cache
+path, and the router keeps its compiled match data there as well. It also saves
+the asset hashes. PHP-DI reads the compiled container as-is and never checks
+whether the services still match the source, and old match data can point at
+controllers that no longer exist. A deployment must therefore refresh them after
+changing code or settings:
+
+```bash
+php bin/console cache:clear
+php bin/console cache:warmup
+php bin/console assets:publish
+```
+
+`cache:clear` removes the compiled container, the saved route match data and the
+saved asset hashes. `cache:warmup` builds a fresh compiled container. The route
+data is written on the first production request and rebuilt when the route list
+changes, so there is no separate route command. Console bootstrappers never run
+during a web request and web bootstrappers never run during a console command;
+a bootstrapper needed by both implements both interfaces.
+
+Editing an HTML template needs no cache step: there is no compiled-template
+cache in v1. Run `assets:publish` after changing an asset.
+
 After bootstrapping, the PSR-11 container is available anywhere in your
 application by type-hinting `Psr\Container\ContainerInterface`. The container
 registers itself as a shared service, so it can be injected into constructors
@@ -305,18 +336,21 @@ final class MyProvider implements ServiceInterface
 }
 ```
 
-### BootstrapperInterface
+### Bootstrappers
 
-`Webify\Base\Infrastructure\Contract\Bootstrap\BootstrapperInterface` performs
-bootstrapping **after** the container is built (routes, middleware, commands,
-listeners):
+Web bootstrappers implement
+`Webify\Base\Infrastructure\Contract\Bootstrap\HttpBootstrapperInterface`;
+command bootstrappers implement `ConsoleBootstrapperInterface`. Both run
+**after** the container is built, so routes, middleware, listeners and commands
+can be added. A bootstrapper that both entry points need implements both
+interfaces.
 
 ```php
-use Webify\Base\Infrastructure\Contract\Bootstrap\BootstrapperInterface;
-use Psr\Container\ContainerInterface;
 use League\Route\Router;
+use Psr\Container\ContainerInterface;
+use Webify\Base\Infrastructure\Contract\Bootstrap\HttpBootstrapperInterface;
 
-final class MyBootstrapper implements BootstrapperInterface
+final class MyBootstrapper implements HttpBootstrapperInterface
 {
     public function bootstrap(ContainerInterface $container): void
     {
@@ -326,7 +360,8 @@ final class MyBootstrapper implements BootstrapperInterface
 }
 ```
 
-A single class may implement both interfaces. The base extension's
+A single class may implement a service provider contract and a bootstrapper
+contract. The base extension's
 `Webify\Base\Infrastructure\Provider\Service` implements `ServiceInterface` and
 merges the kernel's definition groups (HTTP, console, events, logging, services)
 into one set:
@@ -409,7 +444,8 @@ Extensions represent reusable packages that bundle multiple service providers.
 They implement `ExtensionInterface`:
 
 ```php
-use Webify\Base\Infrastructure\Contract\Bootstrap\BootstrapperInterface;
+use Webify\Base\Infrastructure\Contract\Bootstrap\ConsoleBootstrapperInterface;
+use Webify\Base\Infrastructure\Contract\Bootstrap\HttpBootstrapperInterface;
 use Webify\Base\Infrastructure\Contract\Extension\ExtensionInterface;
 use Webify\Base\Infrastructure\Contract\Provider\ServiceInterface;
 
@@ -430,7 +466,7 @@ final class MyExtension implements ExtensionInterface
         return 'My Extension';
     }
 
-    /** @return list<BootstrapperInterface> */
+    /** @return list<HttpBootstrapperInterface|ConsoleBootstrapperInterface> */
     public function getBootstrappers(): array
     {
         return [
@@ -482,6 +518,10 @@ There is **no bundler** in the stack: every owner — the application, a theme, 
 extension — ships plain files and the kernel serves them. Nothing about assets is
 declared in PHP or in a manifest.
 
+### Themes and installation (current)
+
+Themes are separate packages. **Now**, themes are installed with Composer (package type `webifycms-theme`) and placed under the application’s `themes/` directory by the Composer installers configuration; the active theme is selected by manifest `id` in app config. A future **`ext-marketplace`** extension will provide admin install/uninstall (WordPress-style); until then Composer is the supported path. See `themes/theme-canvas/docs/usage/index.md` for the theme-canvas walkthrough.
+
 ### The Asset Directory
 
 An owner ships assets at a conventional path: `<package-root>/assets/`. The kernel
@@ -490,37 +530,38 @@ configured extension; an owner without such a directory is simply skipped. For a
 extension, `<package-root>` comes from `ExtensionInterface::getRootPath()`.
 
 ```
-extensions/ext-admin/
+themes/theme-canvas/
 └── assets/
-    ├── assets.php          # optional import map (never published)
-    ├── css/admin.css
-    └── js/dashboard.js
+    ├── imports.json        # optional import map (never published)
+    ├── css/main.css
+    └── js/main.js
 ```
 
-Two things are never copied into the web root: `assets.php` (executable PHP) and
-dotfiles. Everything else is published verbatim.
+Two things are never copied into the web root: the import map file (`imports.json`) and
+dotfiles. The publisher also skips files a PHP-enabled host could execute
+(`.php`, `.phtml`, `.phar`, `.cgi`, `.sh`, `.py`, …). Everything else is
+published verbatim.
 
 ### The Import Map
 
 Browsers have no bare specifiers — `import Alpine from 'alpinejs'` needs a mapping.
-Declare one beside the assets in `assets/assets.php`:
+Declare one beside the assets in `assets/imports.json`:
 
-```php
-<?php
-declare(strict_types=1);
-
-return [
-    'imports' => [
-        'alpinejs' => 'vendor/alpine.esm.js',
-    ],
-];
+```json
+{
+  "imports": {
+    "alpinejs": "vendor/alpine.esm.js"
+  }
+}
 ```
 
 Targets are relative to the owner's published directory. The kernel resolves each
-target through the same pipeline as `asset()`, merges the maps in ladder order
-(first declaration wins) and the layout emits the result with `$view->importMap()`
-in `<head>`, ahead of any module that imports a bare specifier. Declare `assets.php`
-only when you need a bare specifier; a plain `<script type="module">` needs nothing.
+target through the same pipeline as any other asset, merges the maps in ladder
+order (first declaration wins) and injects the result into the document itself:
+`ImportMapDocumentInjector` adds one `<script type="importmap">` to `<head>` when
+an owner declares something, and adds nothing when none does. A page never writes
+it and no template calls a helper for it. Declare `imports.json` only when you need
+a bare specifier; a plain `<script type="module">` needs nothing.
 
 ### Publishing
 
@@ -540,31 +581,115 @@ Publishing is deliberately not a Composer hook: it writes into the web root, and
 `composer install` should not do that. Run it explicitly after installing and after
 any asset change.
 
+In production, the content hashes used by `?v=` are cached in the same runtime
+cache so a normal request does not read and hash each asset again. The cache
+stores each file's size and modification time beside its hash and recalculates a
+hash when either changes. `php bin/console cache:clear` removes that cache when a
+deployment needs a clean start.
+
 ### Referencing an Asset
 
-Inside a template, `$view->asset()` returns a URL and
-`$view->assetEntrypoint()` a complete tag for a stylesheet or module:
+A template writes an ordinary relative path, and `assets/…` is the only form the
+kernel rewrites:
 
-```php
-<?= $view->asset('css/style.css') ?>
-<?= $view->assetEntrypoint('js/app.js') ?>                       // any owner
-<?= $view->assetEntrypoint('webifycms-admin:js/dashboard.js') ?> // pinned
+```html
+<link rel="stylesheet" href="assets/css/main.css">
+<script type="module" src="assets/js/main.js"></script>
+<img src="assets/img/logo.png" alt="">
 ```
 
-Unpinned names walk the asset ladder — application → active theme → default theme →
-configured extensions — and commit to the first owner that publishes the file, so an
-application overrides the theme and the theme overrides every extension. `owner:path`
-pins one owner and resolves there only: an unknown id raises
-`AssetProviderNotFoundException` and a missing file `AssetNotFoundException`, never a
-silent fallback.
+Each reference is resolved against **the package whose file it is written in**,
+before any node moves between documents, and replaced with that package's
+published address:
 
-Entry-point URLs carry a content hash (`?v=…`), so a changed file gets a new URL and
-a browser cache cannot survive it.
+```
+assets/css/main.css  →  /assets/aab30b/css/main.css?v=3713df974e
+```
 
-An extension that wants its own look rather than the theme's wraps its view in
-`data-ext="<id>"`, which switches off the theme's classless element base inside that
-subtree. The full styling contract — the component vocabulary, the `--canvas-*`
-tokens and the exclusion rules — is documented in
+The whole reference after `assets/` — query and fragment included — is handed to
+the pipeline, which appends the content hash. That `?v=` value is what stops a
+browser cache from surviving an asset change.
+
+Rewriting before composition is what keeps a theme layout's stylesheet with the
+theme even though the page inside it came from an extension, and a partial's
+images with the partial wherever it lands. A path that does not start with
+`assets/` is left exactly as written, so an absolute URL, a data URI or a
+root-relative link is the author's own business. There is no template-side asset
+helper: the reference in the HTML is the whole declaration.
+
+A reference to an `assets/…` file the package does not ship throws
+`AssetNotFoundException` in every environment — it is a mistake in the package,
+not a data condition.
+
+An extension that wants its own design rather than the theme's either ships its
+own theme, or renders a complete document with `LayoutSelection::None`. There is
+no `data-ext` wrapper. The theme's styling contract — the component vocabulary
+and the `--canvas-*` tokens — is documented in
+`themes/theme-canvas/docs/ui-contract.md`.
+
+---
+
+## Templates
+
+Templates are **plain HTML**. Nothing is executed on the server: the kernel's
+`HtmlRenderer` parses the file, binds values into it and serializes it. A page
+that needs a different look changes a file, not a PHP class.
+
+### Kinds of file
+
+| File | What it is |
+| --- | --- |
+| **Layout** | A complete document with named regions, owned by the active theme and listed in `theme.json`. |
+| **Page** | A fragment that fills the layout's regions. |
+| **Partial** | A named fragment included by a page or another partial, resolved as `partials/<name>.html`. |
+
+If a page file is already a whole document, render it with
+`LayoutSelection::None`. Canvas supplies the error page that way, so an unknown
+address still looks like the site; an application or extension may override it
+with its own `error.html`.
+
+### Which file wins
+
+Templates and partials resolve through one ordered list, first file found:
+
+1. the application (`app/templates/`),
+2. the active theme,
+3. the default theme,
+4. the configured extensions, in configuration order.
+
+The suffix (`.html`) is added by the renderer, and a leading `/` is stripped as
+noise, so `/home` and `home` are the same request. Layouts are the exception:
+only the active theme offers them, because a layout is the theme's identity.
+
+### Filling a page
+
+Values arrive through a small set of `data-webify-*` attributes — `-text`,
+`-html`, `-attr-*`, `-each`, `-if`, `-unless`, `-include`, `-region`, `-fill`
+and `-preview`:
+
+```html
+<title data-webify-fill="document-head" data-webify-text="page.title">Home</title>
+
+<h1 data-webify-text="page.heading">Welcome</h1>
+
+<tr data-webify-each="article in articles">
+    <td data-webify-text="article.title">Getting started</td>
+</tr>
+```
+
+Attribute values are **paths only**: no comparisons, arithmetic, filters or
+function calls. A value that needs working out — a badge class, a trend
+direction, a formatted number — is computed by the controller and arrives ready
+to print. `data-webify-html` accepts only a `Webify\Base\Contract\Html\SafeHtml`:
+markup the site produced can be wrapped directly, while markup from a visitor
+or a stored page must first pass through
+`Webify\Base\Contract\Html\HtmlSanitizerInterface`.
+
+The renderer strips every `data-webify-*` attribute before the response is sent,
+so none appears in the rendered HTML. The canonical references are
+[theme attributes](theme-attributes.md) for the attribute language and
+[theme authoring](theme-authoring.md) for manifests, regions and layout data.
+Canvas's own vocabulary is documented in
 `themes/theme-canvas/docs/ui-contract.md`.
 
 ---
@@ -580,8 +705,8 @@ PHP globals, dispatches it through the League router, and emits the response.
 Errors are handled internally — logged, then passed to `ErrorHandlerInterface`
 to produce an appropriate HTTP response.
 
-In debug mode non-404 exceptions are re-thrown so a development tool like
-Whoops can render a diagnostic page:
+In development only, non-404 exceptions are re-thrown so a development tool
+like Whoops can render a diagnostic page. Production never shows those details:
 
 ```php
 // Registered by interface in ext-base's HttpDefinitions
@@ -612,8 +737,10 @@ a consistent pattern.
 - **Readonly** — controllers are `final readonly class` instances.
 - **PSR-7 in, PSR-7 out** — they receive `ServerRequestInterface` and return
   `ResponseInterface`.
-- **Minimal dependencies** — the only injected dependency is a PSR-17 factory
-  (usually `Psr17Factory`) so they can create responses and streams.
+- **Minimal dependencies** — a page controller inherits the response plumbing and
+  the view from the kernel's `Controller`, so it usually declares no constructor
+  at all. A controller that builds a response by hand injects only a PSR-17
+  factory (usually `Psr17Factory`).
 
 ```php
 use Nyholm\Psr7\Factory\Psr17Factory;
@@ -639,9 +766,39 @@ final readonly class Home
 }
 ```
 
+### Rendering a page
+
+A controller that shows a page extends
+`Webify\Base\Infrastructure\Presentation\Http\Controller\Controller`, which owns
+the response plumbing and the view, and calls one of its two protected helpers:
+
+```php
+final readonly class Home extends Controller
+{
+    public function __invoke(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->render('home', [
+            'page'     => ['title' => 'Welcome'],
+            'features' => $features,
+        ]);
+    }
+}
+```
+
+- `render($template, $data, $layout)` builds a whole document. The layout
+  defaults to `LayoutSelection::Auto` (the active theme's default layout); pass
+  an identifier such as `'admin'` to choose another, or
+  `LayoutSelection::None` when the template is already a complete document.
+- `html($body, $status)` wraps markup that is already rendered.
+
+`ViewInterface::render()` is the only rendering entry point. There is no
+`partial()`, no `pushScript()`/`pushStyle()` and no `importMap()`: a page composes
+itself with `data-webify-*` attributes and the kernel injects the import map.
+Templates are plain HTML under `templates/` — see [Templates](#templates).
+
 ### Registration
 
-Controllers are registered as routes inside a `BootstrapperInterface`
+Controllers are registered as routes inside an HTTP bootstrapper
 implementation:
 
 ```php
@@ -679,10 +836,10 @@ The interface is consumed by the HTTP kernel, not as middleware. When a
 `Throwable` is caught during request dispatch:
 
 1. The error is **logged** with full context (message, file, line, URI, method).
-2. In **debug mode** (`isDebugEnabled()` returns `true`): the exception is
+2. In **development** (`isDebugEnabled()` returns `true`): the exception is
    re-thrown so Whoops (or a similar tool) renders a diagnostic page. 404
    exceptions are always handled gracefully and never re-thrown.
-3. In **production mode**: the exception is passed to the `ErrorHandlerInterface`
+3. In **production**: the exception is passed to the `ErrorHandlerInterface`
    implementation, which returns an appropriate HTTP error response.
 
 Applications provide their own `ErrorHandlerInterface` implementation. The

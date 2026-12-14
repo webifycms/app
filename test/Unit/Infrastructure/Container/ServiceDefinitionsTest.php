@@ -13,11 +13,9 @@ declare(strict_types=1);
 
 namespace App\Test\Unit\Infrastructure\Container;
 
-use App\Application\Assets\AssetsQueryInterface;
 use App\Infrastructure\Container\ServiceDefinitions;
-use App\Infrastructure\Query\ConfigAssetsQuery;
-use App\Infrastructure\Service\ErrorHandler;
-use DI\Definition\Helper\FactoryDefinitionHelper;
+use App\Infrastructure\Service\{ErrorHandler, LazyErrorHandler};
+use DI\Definition\Helper\{CreateDefinitionHelper, FactoryDefinitionHelper};
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\{CoversClass, Test, UsesClass};
 use PHPUnit\Framework\TestCase;
@@ -32,11 +30,11 @@ use Webify\Base\Infrastructure\Contract\View\ViewInterface;
  * @internal
  */
 #[CoversClass(ServiceDefinitions::class)]
-#[UsesClass(AssetsQueryInterface::class)]
-#[UsesClass(ConfigAssetsQuery::class)]
 #[UsesClass(ErrorHandler::class)]
 #[UsesClass(ErrorHandlerInterface::class)]
 #[UsesClass(FactoryDefinitionHelper::class)]
+#[UsesClass(CreateDefinitionHelper::class)]
+#[UsesClass(LazyErrorHandler::class)]
 #[UsesClass(Psr17Factory::class)]
 final class ServiceDefinitionsTest extends TestCase
 {
@@ -50,32 +48,28 @@ final class ServiceDefinitionsTest extends TestCase
 	}
 
 	/**
-	 * The assets query is the read side of the publishing use case, so the
-	 * container has to be able to find it.
+	 * The interface is a small holder so a successful request does not build
+	 * the view and template files it would only need for an error page.
 	 */
 	#[Test]
-	public function testGetDefinitionsWiresTheAssetsQuery(): void
-	{
-		$definitions = ServiceDefinitions::getDefinitions();
-
-		self::assertArrayHasKey(AssetsQueryInterface::class, $definitions);
-	}
-
-	/**
-	 * The error handler has dependencies, so it is registered as a factory
-	 * that the container can call.
-	 */
-	#[Test]
-	public function testGetDefinitionsContainsErrorHandler(): void
+	public function testGetDefinitionsContainsLazyErrorHandler(): void
 	{
 		$definitions = ServiceDefinitions::getDefinitions();
 
 		self::assertArrayHasKey(ErrorHandlerInterface::class, $definitions);
-		self::assertInstanceOf(FactoryDefinitionHelper::class, $definitions[ErrorHandlerInterface::class]);
+
+		$definition = $definitions[ErrorHandlerInterface::class];
+
+		self::assertInstanceOf(CreateDefinitionHelper::class, $definition);
+		self::assertSame(
+			LazyErrorHandler::class,
+			$definition->getDefinition(ErrorHandlerInterface::class)->getClassName()
+		);
 	}
 
 	/**
-	 * Test that the resolved error handler is properly wired by the DI definitions.
+	 * The real handler still gets the response factory and the view from the
+	 * container, so an error page is built the same way as before.
 	 */
 	#[Test]
 	public function testDefinitionBuildsErrorHandler(): void
@@ -90,11 +84,11 @@ final class ServiceDefinitionsTest extends TestCase
 			}
 		);
 
-		$definition = ServiceDefinitions::getDefinitions()[ErrorHandlerInterface::class];
+		$definition = ServiceDefinitions::getDefinitions()[ErrorHandler::class];
 
 		self::assertInstanceOf(FactoryDefinitionHelper::class, $definition);
 
-		$callable = $definition->getDefinition(ErrorHandlerInterface::class)->getCallable();
+		$callable = $definition->getDefinition(ErrorHandler::class)->getCallable();
 
 		self::assertIsCallable($callable);
 		self::assertInstanceOf(ErrorHandler::class, $callable($container));

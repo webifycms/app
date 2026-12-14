@@ -13,52 +13,36 @@ declare(strict_types=1);
 
 namespace App\Test\Unit\Infrastructure\Provider;
 
-use App\Application\Assets\{AssetsFilters,
-	AssetsQueryInterface,
-	PublishAssetsAction,
-	PublishAssetsDto,
-	PublishAssetsResult};
 use App\Infrastructure\Bootstrap\RegisterConsoleCommands;
-use App\Infrastructure\Presentation\Console\Command\{Home, PublishAssets};
+use App\Infrastructure\Presentation\Console\Command\Home;
 use PHPUnit\Framework\Attributes\{CoversClass, Test, UsesClass};
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\Console\Application as ConsoleApplication;
-use Webify\Base\Infrastructure\Contract\Assets\PublisherInterface;
 
 /**
- * RegisterConsoleCommandsTest tests the console commands registration provider.
+ * RegisterConsoleCommandsTest tests the application's command registration.
  *
  * @internal
  */
 #[CoversClass(RegisterConsoleCommands::class)]
 #[UsesClass(Home::class)]
-#[UsesClass(PublishAssets::class)]
-#[UsesClass(PublishAssetsAction::class)]
-#[UsesClass(PublishAssetsDto::class)]
-#[UsesClass(PublishAssetsResult::class)]
-#[UsesClass(AssetsFilters::class)]
 final class RegisterConsoleCommandsTest extends TestCase
 {
 	/**
-	 * Test that the provider registers both application console commands.
+	 * Test that the application registers its own command and leaves the kernel
+	 * commands to the kernel's console bootstrapper.
 	 */
 	#[Test]
-	public function testBootstrapRegistersApplicationCommands(): void
+	public function testBootstrapRegistersOnlyTheApplicationCommand(): void
 	{
 		$consoleApplication = new ConsoleApplication();
-		$query              = self::createStub(AssetsQueryInterface::class);
-		$query->method('all')->willReturn([]);
-
-		$publishAssets = new PublishAssets(
-			new PublishAssetsAction($query, self::createStub(PublisherInterface::class))
-		);
 
 		$container = self::createStub(ContainerInterface::class);
 		$container->method('get')->willReturnCallback(
 			static fn (string $id): mixed => match ($id) {
 				ConsoleApplication::class => $consoleApplication,
-				PublishAssets::class      => $publishAssets,
+				Home::class               => new Home(),
 				default                   => null,
 			}
 		);
@@ -66,6 +50,9 @@ final class RegisterConsoleCommandsTest extends TestCase
 		new RegisterConsoleCommands()->bootstrap($container);
 
 		self::assertTrue($consoleApplication->has('app:home'));
-		self::assertTrue($consoleApplication->has('assets:publish'));
+		self::assertFalse($consoleApplication->has('assets:publish'));
+		self::assertFalse($consoleApplication->has('cache:clear'));
+		self::assertFalse($consoleApplication->has('cache:warmup'));
+		self::assertFalse($consoleApplication->has('theme:validate'));
 	}
 }

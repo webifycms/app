@@ -14,7 +14,6 @@ declare(strict_types=1);
 use App\Infrastructure\Bootstrap\{RegisterAssetsOwner, RegisterConsoleCommands, RegisterRoutes};
 use App\Infrastructure\Provider\Service as AppServiceProvider;
 use Webify\Admin\Infrastructure\Extension\AdminExtension;
-use Webify\Base\Infrastructure\Provider\Service as BaseServiceProvider;
 use Webify\User\Infrastructure\Extension\UserExtension;
 
 return [
@@ -26,21 +25,18 @@ return [
 	'configPath'       => dirname(__DIR__) . '/config',
 	'baseUrl'          => $_ENV['APP_BASE_URL'] ?? 'http://localhost',
 	'environment'      => $_ENV['APP_ENV'] ?? 'production',
-	'debug'            => filter_var($_ENV['APP_DEBUG'] ?? true, FILTER_VALIDATE_BOOLEAN),
 	'bootstrappers'    => [
 		RegisterRoutes::class,
 		RegisterConsoleCommands::class,
 		RegisterAssetsOwner::class,
 	],
 	'providers'        => [
-		BaseServiceProvider::class,
 		AppServiceProvider::class,
 	],
-	// 'adminPath'        => 'administration', // path-based admin (default)
+	'adminPath'        => $_ENV['ADMIN_PATH'] ?? null,
 	// 'adminHost'        => 'admin.example.com', // use a dedicated host for the admin
 	// 'adminScheme'      => 'https', // optional scheme when using a dedicated host
 	// 'adminPort'        => 443, // optional port when using a dedicated host
-	'adminPath'        => 'admin',
 	'extensions'       => [
 		UserExtension::class,
 		AdminExtension::class,

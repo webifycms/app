@@ -18,7 +18,7 @@ use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\{CoversClass, Test, UsesClass};
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
-use Webify\Base\Infrastructure\Contract\Template\Layout;
+use Webify\Base\Infrastructure\Contract\Template\LayoutSelection;
 use Webify\Base\Infrastructure\Contract\View\ViewInterface;
 use Webify\Base\Infrastructure\Presentation\Http\Controller\Controller;
 
@@ -33,19 +33,32 @@ use Webify\Base\Infrastructure\Presentation\Http\Controller\Controller;
 final class HomeControllerTest extends TestCase
 {
 	/**
-	 * Test that the home page renders with the assets hash and returns a 200 response.
+	 * Test that the home page renders with the words the page shows.
 	 */
 	#[Test]
 	public function testInvokeRendersHomePage(): void
 	{
 		$factory = new Psr17Factory();
 
-		// No asset data is threaded through: `home` and the layout wrapping it are
-		// theme-supplied templates, and the renderer scopes asset resolution to
-		// whichever source each template is rendered from.
+		// No asset data is threaded through: `home` and the layout wrapping it
+		// are theme-supplied templates, and the renderer scopes asset
+		// resolution to whichever source each template is rendered from.
 		$view = self::createMock(ViewInterface::class);
 		$view->expects(self::once())->method('render')
-			->with('home', [], Layout::Theme)
+			->with(
+				'home',
+				self::callback(static function (mixed $data): bool {
+					self::assertIsArray($data);
+
+					$page = $data['page'] ?? null;
+					self::assertIsArray($page);
+					self::assertSame('WebifyCMS, a content management system built to grow.', $page['title'] ?? null);
+					self::assertCount(3, is_array($data['features'] ?? null) ? $data['features'] : []);
+
+					return true;
+				}),
+				LayoutSelection::Auto
+			)
 			->willReturn('<h1>Home</h1>')
 		;
 

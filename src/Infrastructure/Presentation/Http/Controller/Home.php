@@ -23,11 +23,29 @@ final readonly class Home extends Controller
 {
 	/**
 	 * Shows the home page.
+	 *
+	 * The page is the active theme's `home` template, so the words below are
+	 * the only thing the application supplies; the theme decides how they
+	 * look.
 	 */
 	public function __invoke(ServerRequestInterface $request): ResponseInterface
 	{
-		// The page comes from the theme, and files are looked for in the
-		// places the theme says to look.
-		return $this->render('home');
+		return $this->render('home', [
+			'page'     => ['title' => 'WebifyCMS, a content management system built to grow.'],
+			'features' => [
+				[
+					'title' => 'Extensible',
+					'body'  => 'Add only the pieces a site needs, and leave the rest out.',
+				],
+				[
+					'title' => 'Modular',
+					'body'  => 'Every part is a package, so it can be replaced on its own.',
+				],
+				[
+					'title' => 'Open source',
+					'body'  => 'Released under the MIT licence, with nothing held back.',
+				],
+			],
+		]);
 	}
 }

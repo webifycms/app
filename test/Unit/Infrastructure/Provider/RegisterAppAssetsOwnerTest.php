@@ -19,7 +19,7 @@ use PHPUnit\Framework\Attributes\{CoversClass, Test, UsesClass};
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Webify\Base\Infrastructure\Contract\Assets\OwnerRegistryInterface;
-use Webify\Base\Infrastructure\Contract\Bootstrap\BootstrapperInterface;
+use Webify\Base\Infrastructure\Contract\Bootstrap\{ConsoleBootstrapperInterface, HttpBootstrapperInterface};
 use Webify\Base\Infrastructure\Service\Config;
 
 use function sys_get_temp_dir;
@@ -53,15 +53,16 @@ final class RegisterAppAssetsOwnerTest extends TestCase
 	}
 
 	/**
-	 * Test that the provider implements the bootstrap service provider interface.
+	 * The owner must be registered for web requests and commands, so publishing
+	 * can find the application's files.
 	 */
 	#[Test]
-	public function testImplementsBootstrapperInterface(): void
+	public function testImplementsBothBootstrapperInterfaces(): void
 	{
-		self::assertInstanceOf(
-			BootstrapperInterface::class,
-			new RegisterAssetsOwner()
-		);
+		$bootstrapper = new RegisterAssetsOwner();
+
+		self::assertInstanceOf(HttpBootstrapperInterface::class, $bootstrapper);
+		self::assertInstanceOf(ConsoleBootstrapperInterface::class, $bootstrapper);
 	}
 
 	/**

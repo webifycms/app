@@ -14,23 +14,19 @@ declare(strict_types=1);
 namespace App\Dev;
 
 use Psr\Container\ContainerInterface;
-use Webify\Base\Infrastructure\Contract\Bootstrap\BootstrapperInterface;
-use Whoops\Handler\PrettyPageHandler;
-use Whoops\Run;
+use Webify\Base\Infrastructure\Contract\Bootstrap\{ConsoleBootstrapperInterface, HttpBootstrapperInterface};
+use Webify\Tools\Whoops\Whoops;
 
 /**
  * Adds better error pages while developing the site.
  */
-final class BootstrapperForDevelopment implements BootstrapperInterface
+final class BootstrapperForDevelopment implements ConsoleBootstrapperInterface, HttpBootstrapperInterface
 {
 	/**
 	 * {@inheritDoc}
 	 */
 	public function bootstrap(ContainerInterface $container): void
 	{
-		new Run()
-			->pushHandler(new PrettyPageHandler())
-			->register()
-		;
+		new Whoops()->register();
 	}
 }

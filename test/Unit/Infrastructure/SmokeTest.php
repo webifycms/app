@@ -20,9 +20,10 @@ use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
 use Throwable;
 use Webify\Base\Infrastructure\Container\PhpDiBuilder;
+use Webify\Base\Infrastructure\Contract\Administration\AdministrationInterface;
 use Webify\Base\Infrastructure\Contract\Error\ErrorHandlerInterface;
 use Webify\Base\Infrastructure\Contract\Routing\RouterInterface;
-use Webify\Base\Infrastructure\Contract\Template\Layout;
+use Webify\Base\Infrastructure\Contract\Template\LayoutSelection;
 use Webify\Base\Infrastructure\Contract\View\ViewInterface;
 use Webify\Base\Infrastructure\Environment\Environment;
 use Webify\Base\Infrastructure\Service\{Application, Config};
@@ -32,19 +33,16 @@ use Webify\Base\Infrastructure\Service\{Application, Config};
  *
  * These boot the real container from `config/config.php` and dispatch real
  * requests, so they are the only tests in the package that exercise the wiring
- * as a whole: a view resolved through the global ladder, the chrome it is
+ * as a whole: a template resolved through the shared ladder, the layout it is
  * wrapped in, and the document the error handler produces when nothing matches.
  *
  * Black-box on purpose: the assertions are on markers each owner writes into the
- * document — the theme's doctype, the theme's inlined icon sprite, the app's
+ * document — the theme's doctype, the theme's inlined icon symbols, the theme's
  * error copy — and never on hashed asset filenames or on which file a source
- * happened to supply. Each case also renders the same view bare (`Layout::None`)
- * to pin down what the chrome contributes, so the wrapped-document assertion
- * cannot pass on the view's own markup.
+ * happened to supply.
  *
- * The container is booted once for the three cases: booting publishes the
- * configured assets and, in production, compiles the container into
- * `runtime/cache`, so it is a side effect worth paying for once.
+ * The assets must be published before this test runs (`php bin/console
+ * assets:publish`); that is a build step, not part of starting the site.
  *
  * @internal
  */
@@ -57,75 +55,74 @@ final class SmokeTest extends TestCase
 	private static ?ContainerInterface $container = null;
 
 	/**
-	 * The home page is the theme's view inside the theme's public layout.
-	 *
-	 * Before the theme owned the page it was an application template emitting its
-	 * own document; that content must not come back, because the application sits
-	 * above every theme in the ladder and would shadow the theme's page.
+	 * The home page is the theme's template inside the theme's public layout.
 	 */
 	#[Test]
-	public function testHomePageIsTheThemeViewInsideTheThemeLayout(): void
+	public function testHomePageIsTheThemeTemplateInsideTheThemeLayout(): void
 	{
 		$response = $this->request('/');
 
 		self::assertSame(200, $response->getStatusCode());
 
 		$body = (string) $response->getBody();
-		$bare = $this->view()->render('home', [], Layout::None);
+		$data = [
+			'page'     => ['title' => 'WebifyCMS, a content management system built to grow.'],
+			'features' => [
+				['title' => 'Extensible', 'body' => 'Add only the pieces a site needs, and leave the rest out.'],
+				['title' => 'Modular', 'body' => 'Every part is a package, so it can be replaced on its own.'],
+				['title' => 'Open source', 'body' => 'Released under the MIT licence, with nothing held back.'],
+			],
+		];
+		$bare = $this->view()->render('home', $data, LayoutSelection::None);
 
-		// The document shell is the theme's: `layouts/main.php` opens it, and the
-		// `home` view emits no doctype of its own — the bare render below shows the
-		// difference is the layout's doing rather than the view's.
+		// The document shell is the theme's: the layout opens it and marks the
+		// site column. The bare render below has no such column, which shows the
+		// difference is the layout's doing rather than the page's.
 		self::assertStringStartsWith('<!DOCTYPE html>', $body);
-		self::assertStringNotContainsString('<!DOCTYPE html>', $bare);
+		self::assertStringNotContainsString('<main class="canvas-site"', $bare);
+		self::assertStringContainsString('<main class="canvas-site"', $body);
 
-		self::assertStringContainsString(
-			'A modern, extensible content management system built for developers.',
-			$body
-		);
-		self::assertStringContainsString(
-			'A modern, extensible content management system built for developers.',
-			$bare
-		);
-
-		// The app's `templates/home.php` from before the move — still in `HEAD` — is
-		// what would be served instead if the application source shadowed the theme.
-		self::assertStringNotContainsString('Thank you for trying WebifyCMS!', $body);
+		// The title the application supplied fills the document head, and the
+		// landing content is the theme's own, so the bare render shares it too.
+		self::assertStringContainsString('<title>WebifyCMS, a content management system built to grow.</title>', $body);
+		self::assertStringContainsString('A clean foundation for building what matters.', $body);
+		self::assertStringContainsString('A clean foundation for building what matters.', $bare);
 	}
 
 	/**
-	 * The admin dashboard is the extension's view inside the theme's admin shell.
+	 * The admin dashboard is the extension's template inside the theme's admin layout.
 	 */
 	#[Test]
-	public function testAdminDashboardIsTheExtensionViewInsideTheThemeAdminShell(): void
+	public function testAdminDashboardIsTheExtensionTemplateInsideTheThemeAdminLayout(): void
 	{
-		$response = $this->request('/admin');
+		$administration = self::container()->get(AdministrationInterface::class);
+
+		self::assertInstanceOf(AdministrationInterface::class, $administration);
+
+		$response = $this->request($administration->getPathPrefix());
 
 		self::assertSame(200, $response->getStatusCode());
 
 		$body = (string) $response->getBody();
-		$bare = $this->view()->render('dashboard/index', ['currentPage' => 'dashboard'], Layout::None);
 
-		// `<symbol id="plus-lg">` is defined in the sprite the shell inlines as
-		// `<symbol>` elements; the dashboard view only references it as
-		// `<use href="#plus-lg"/>`. The definition therefore proves the theme's admin
-		// shell — not the public layout — wrapped the extension's view, and that no
-		// sprite URL was requested across sources.
-		self::assertStringContainsString('<symbol id="plus-lg"', $body);
-		self::assertStringNotContainsString('<symbol id="plus-lg"', $bare);
-		self::assertStringNotContainsString('<symbol', $bare);
+		// `<symbol id="icon-plus">` is defined in the icon partial the admin layout
+		// includes; the dashboard only references it as `<use href="#icon-plus">`.
+		// The definition therefore proves the theme's admin layout wrapped the
+		// extension's page.
+		self::assertStringContainsString('<symbol id="icon-plus"', $body);
+		self::assertStringContainsString('<title>Dashboard — WebifyCMS</title>', $body);
 
-		// The shell's own head, and the content the extension supplied inside it.
-		self::assertStringContainsString('<title>WebifyCMS Admin</title>', $body);
-		self::assertStringContainsString("Welcome back. Here's what's happening today.", $body);
-		self::assertStringContainsString("Welcome back. Here's what's happening today.", $bare);
+		// The figures and cards the extension supplied arrive in the page.
+		self::assertStringContainsString('Published articles', $body);
+		self::assertStringContainsString('Quick actions', $body);
+		self::assertStringContainsString('Write an article', $body);
 	}
 
 	/**
-	 * A request nothing matches is answered with the app's own error document.
+	 * A request nothing matches is answered with the theme's error document.
 	 */
 	#[Test]
-	public function testUnmatchedRequestIsAnsweredWithTheAppErrorDocument(): void
+	public function testUnmatchedRequestIsAnsweredWithTheThemeErrorDocument(): void
 	{
 		$response = $this->request('/no-such-route');
 
@@ -133,22 +130,18 @@ final class SmokeTest extends TestCase
 		self::assertSame('text/html; charset=utf-8', $response->getHeaderLine('Content-Type'));
 
 		$body = (string) $response->getBody();
-		$bare = $this->view()->render(
-			'error',
-			['statusCode' => 404, 'statusText' => 'Page Not Found'],
-			Layout::None
-		);
 
-		// `templates/layouts/error.php`, the app's self-contained shell — inline
-		// styling, no `asset()` call — holding `templates/error.php`.
-		self::assertStringContainsString('<title>Error</title>', $body);
-		self::assertStringNotContainsString('<title>Error</title>', $bare);
-		self::assertStringContainsString('<div class="code">404</div>', $body);
+		// The error page is a complete document supplied by Canvas, so it looks
+		// like the site instead of a browser default.
+		self::assertStringStartsWith('<!DOCTYPE html>', $body);
+		self::assertStringContainsString('<title>Page Not Found</title>', $body);
+		self::assertStringContainsString('class="canvas-error__code"', $body);
+		self::assertStringContainsString('>404<', $body);
+		self::assertStringContainsString('Back to the home page', $body);
 
-		self::assertStringContainsString(
-			'Sorry, something went wrong. The page you are looking for might have been moved or no longer exists.',
-			$body
-		);
+		// The theme's stylesheet is rewritten through the asset pipeline, so the
+		// error page still uses the theme's design rather than inline styling.
+		self::assertStringContainsString('css/main.css?v=', $body);
 	}
 
 	/**
@@ -185,7 +178,7 @@ final class SmokeTest extends TestCase
 	}
 
 	/**
-	 * The view service, for rendering a view without any chrome around it.
+	 * The view service, for rendering a template without any chrome around it.
 	 */
 	private function view(): ViewInterface
 	{

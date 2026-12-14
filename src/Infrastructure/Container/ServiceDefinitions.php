@@ -13,16 +13,14 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Container;
 
-use App\Application\Assets\AssetsQueryInterface;
-use App\Infrastructure\Query\ConfigAssetsQuery;
-use App\Infrastructure\Service\ErrorHandler;
+use App\Infrastructure\Service\{ErrorHandler, LazyErrorHandler};
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Psr\Container\ContainerInterface;
 use Webify\Base\Infrastructure\Contract\Container\DefinitionsInterface;
 use Webify\Base\Infrastructure\Contract\Error\ErrorHandlerInterface;
 use Webify\Base\Infrastructure\Contract\View\ViewInterface;
 
-use function DI\{autowire, factory};
+use function DI\{create, factory, get};
 
 /**
  * Description.
@@ -35,8 +33,9 @@ final class ServiceDefinitions implements DefinitionsInterface
 	public static function getDefinitions(): array
 	{
 		return [
-			AssetsQueryInterface::class  => autowire(ConfigAssetsQuery::class),
-			ErrorHandlerInterface::class => factory(
+			// The real handler is kept under its class name so the interface can
+			// stay a small holder that builds it only for a failed request.
+			ErrorHandler::class          => factory(
 				static function (ContainerInterface $container) {
 					/** @var Psr17Factory $factory */
 					$factory = $container->get(Psr17Factory::class);
@@ -47,6 +46,8 @@ final class ServiceDefinitions implements DefinitionsInterface
 					return new ErrorHandler($factory, $view);
 				}
 			),
+			ErrorHandlerInterface::class => create(LazyErrorHandler::class)
+				->constructor(get(ContainerInterface::class)),
 		];
 	}
 }

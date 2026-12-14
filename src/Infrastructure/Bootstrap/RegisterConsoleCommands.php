@@ -13,31 +13,34 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Bootstrap;
 
-use App\Infrastructure\Presentation\Console\Command\{Home, PublishAssets};
+use App\Infrastructure\Presentation\Console\Command\Home;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\Console\Application as ConsoleApplication;
-use Webify\Base\Infrastructure\Contract\Bootstrap\BootstrapperInterface;
+use Webify\Base\Infrastructure\Contract\Bootstrap\ConsoleBootstrapperInterface;
 
 /**
- * Adds the site's console commands.
+ * Adds the site's own console commands.
+ *
+ * The kernel adds its own commands from its console bootstrapper, so this list
+ * holds only classes the site itself ships. A class is named and the container
+ * builds it, which keeps a command's dependencies in its constructor instead of
+ * here.
  */
-final class RegisterConsoleCommands implements BootstrapperInterface
+final class RegisterConsoleCommands implements ConsoleBootstrapperInterface
 {
 	/**
-	 * Adds the commands, taking those with dependencies from the container.
+	 * Adds the site's commands to the console application.
 	 */
 	public function bootstrap(ContainerInterface $container): void
 	{
 		/** @var ConsoleApplication $consoleApplication */
 		$consoleApplication = $container->get(ConsoleApplication::class);
 
-		/** @var PublishAssets $publishAssets */
-		$publishAssets = $container->get(PublishAssets::class);
+		foreach ([Home::class] as $commandId) {
+			/** @var callable $command */
+			$command = $container->get($commandId);
 
-		$consoleApplication->addCommands([
-			new Home(),
-			// Resolved from the container because it has constructor dependencies.
-			$publishAssets,
-		]);
+			$consoleApplication->addCommand($command);
+		}
 	}
 }

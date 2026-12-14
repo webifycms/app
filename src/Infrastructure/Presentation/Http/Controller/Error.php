@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Presentation\Http\Controller;
 
 use Psr\Http\Message\{ResponseInterface, ServerRequestInterface};
+use Webify\Base\Infrastructure\Contract\Template\LayoutSelection;
 use Webify\Base\Infrastructure\Presentation\Http\Controller\Controller;
 
 /**
@@ -23,6 +24,10 @@ final readonly class Error extends Controller
 {
 	/**
 	 * Shows the page for an error.
+	 *
+	 * The page is a complete document of its own, resolved through the normal
+	 * sources: the active theme supplies a designed one, and the application or
+	 * an extension may override it with its own `error.html`.
 	 */
 	public function __invoke(ServerRequestInterface $request, int $statusCode, string $statusText): ResponseInterface
 	{
@@ -33,7 +38,7 @@ final readonly class Error extends Controller
 					'statusCode' => $statusCode,
 					'statusText' => $statusText,
 				],
-				'error',
+				LayoutSelection::None,
 			),
 			$statusCode,
 		);

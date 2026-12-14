@@ -18,6 +18,7 @@ use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\{CoversClass, Test, UsesClass};
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
+use Webify\Base\Infrastructure\Contract\Template\LayoutSelection;
 use Webify\Base\Infrastructure\Contract\View\ViewInterface;
 use Webify\Base\Infrastructure\Presentation\Http\Controller\Controller;
 
@@ -39,9 +40,9 @@ final class ErrorControllerTest extends TestCase
 	{
 		$factory = new Psr17Factory();
 
-		// The renderer is told the layout by name — `error` names the app's own
-		// `layouts/error.php` — so the failure page never depends on the theme
-		// resolving. Neither the view nor its layout calls `asset()`.
+		// The page is a complete document of its own, so the failure page never
+		// depends on the theme resolving. Neither the view nor the page calls
+		// `asset()`.
 		$view = self::createMock(ViewInterface::class);
 		$view->expects(self::once())->method('render')
 			->with(
@@ -50,7 +51,7 @@ final class ErrorControllerTest extends TestCase
 					'statusCode' => 404,
 					'statusText' => 'Page Not Found',
 				],
-				'error'
+				LayoutSelection::None
 			)
 			->willReturn('<h1>404</h1>')
 		;

@@ -14,14 +14,13 @@ declare(strict_types=1);
 namespace App\Test\Unit\Infrastructure\Provider;
 
 use App\Infrastructure\Bootstrap\RegisterRoutes;
-use App\Infrastructure\Presentation\Http\Controller\{Home, UiReference};
+use App\Infrastructure\Presentation\Http\Controller\Home;
 use PHPUnit\Framework\Attributes\{CoversClass, Test};
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Webify\Base\Application\Service\ConfigInterface;
 use Webify\Base\Infrastructure\Contract\Administration\AdministrationInterface;
 use Webify\Base\Infrastructure\Contract\Routing\RouterInterface;
-use Webify\Base\Infrastructure\Environment\Environment;
 use Webify\Base\Infrastructure\Service\Config;
 
 /**
@@ -40,7 +39,7 @@ final class RegisterRoutesTest extends TestCase
 	{
 		$routes = [];
 
-		new RegisterRoutes()->bootstrap($this->container($this->router($routes), 'production'));
+		new RegisterRoutes()->bootstrap($this->container($this->router($routes)));
 
 		self::assertSame(Home::class, $routes['/'] ?? null);
 	}
@@ -67,38 +66,9 @@ final class RegisterRoutesTest extends TestCase
 			})
 		;
 
-		new RegisterRoutes()->bootstrap($this->container($router, 'production'));
+		new RegisterRoutes()->bootstrap($this->container($router));
 
 		self::assertSame(['admin'], $groups);
-	}
-
-	/**
-	 * Test that the theme's UI reference route is registered in development.
-	 *
-	 * It is a development aid, not part of a site's document set, so the route
-	 * must exist outside production and be absent inside it.
-	 */
-	#[Test]
-	public function testBootstrapRegistersTheUiReferenceOutsideProduction(): void
-	{
-		$routes = [];
-
-		new RegisterRoutes()->bootstrap($this->container($this->router($routes), 'development'));
-
-		self::assertSame(UiReference::class, $routes['/ui'] ?? null);
-	}
-
-	/**
-	 * Test that production does not answer the UI reference route.
-	 */
-	#[Test]
-	public function testBootstrapOmitsTheUiReferenceInProduction(): void
-	{
-		$routes = [];
-
-		new RegisterRoutes()->bootstrap($this->container($this->router($routes), 'production'));
-
-		self::assertArrayNotHasKey('/ui', $routes);
 	}
 
 	/**
@@ -124,10 +94,9 @@ final class RegisterRoutesTest extends TestCase
 	/**
 	 * Builds the container stub the provider is bootstrapped against.
 	 *
-	 * @param RouterInterface $router      the router the provider must register into
-	 * @param string          $environment one of the configured environment names
+	 * @param RouterInterface $router the router the provider must register into
 	 */
-	private function container(RouterInterface $router, string $environment): ContainerInterface
+	private function container(RouterInterface $router): ContainerInterface
 	{
 		$appRoot = dirname(__DIR__, 4);
 
@@ -147,9 +116,6 @@ final class RegisterRoutesTest extends TestCase
 				]),
 				AdministrationInterface::class => $administration,
 				RouterInterface::class         => $router,
-				Environment::class             => Environment::prepare(new Config([
-					'environment' => $environment,
-				])),
 				default                        => null,
 			}
 		);

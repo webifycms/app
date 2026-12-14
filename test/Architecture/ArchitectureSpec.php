@@ -25,14 +25,14 @@ use PHPat\Test\PHPat;
  * Contract is a shared kernel that can be referenced by all layers.
  * Infrastructure implements Domain interfaces (Dependency Inversion).
  *
- * NOTE: `App\Application` now holds a real use case (`App\Application\Assets`), so the
- * Application rule below is **live** and fails on any reference to `App\Infrastructure`.
- * The Domain rule is still inert — `App\Domain` has no classes — and passes vacuously, which
- * is a false green: it proves nothing until that layer gains its first class.
+ * NOTE: `App\Application` and `App\Domain` are reserved, empty folders in the
+ * skeleton. Both rules below therefore pass without testing anything today.
+ * They are kept as guardrails for the first use case or domain rule added to a
+ * site, and they must not reach into any package's Infrastructure folder.
  *
- * Do not mistake a green run here for blanket architectural enforcement; when a rule's
- * namespace is empty, prove it bites by injecting a temporary violation and checking that
- * `composer analyse` reports a `phpat.` error, then revert.
+ * Do not mistake a green run here for blanket architectural enforcement; when a
+ * rule's namespace is empty, prove it bites by injecting a temporary violation
+ * and checking that `composer analyse` reports a `phpat.` error, then revert.
  *
  * @internal
  */
@@ -51,13 +51,15 @@ final class ArchitectureSpec
 			->classes(
 				Selector::inNamespace('App\Application'),
 				Selector::inNamespace('App\Infrastructure'),
+				Selector::inNamespace('~(^|\\\)Infrastructure(\\\|$)~', true),
 			)
 			->because('Domain is the innermost layer and must not depend on outer layers')
 		;
 	}
 
 	/**
-	 * Application classes must not depend on Infrastructure classes.
+	 * Application classes must not depend on Infrastructure classes, whether
+	 * they live in this package or in the kernel.
 	 */
 	public function testApplicationDoesNotDependOnInfrastructure(): Rule
 	{
@@ -65,7 +67,10 @@ final class ArchitectureSpec
 			->classes(Selector::inNamespace('App\Application'))
 			->shouldNot()
 			->dependOn()
-			->classes(Selector::inNamespace('App\Infrastructure'))
+			->classes(
+				Selector::inNamespace('App\Infrastructure'),
+				Selector::inNamespace('~(^|\\\)Infrastructure(\\\|$)~', true),
+			)
 			->because('Application should not depend on Infrastructure details')
 		;
 	}

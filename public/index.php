@@ -29,7 +29,7 @@ $environment = Environment::prepare($config);
 $app         = new Application($config, $environment);
 
 // In development, add the extra tools that make errors easier to see.
-if ($environment->isDevelopment() && class_exists(BootstrapperForDevelopment::class)) {
+if ($environment->isDevelopment()) {
 	$app->registerBootstrapper(new BootstrapperForDevelopment());
 }
 

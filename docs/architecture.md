@@ -28,7 +28,7 @@ four top-level namespaces under `Webify\Base`:
 | Layer              | Namespace                    | Purpose                                                                                                                                       |
 |--------------------|------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
 | **Domain**         | `Webify\Base\Domain`         | Enterprise business rules — entities, value objects, domain events, domain services, and domain contracts (interfaces defined by the domain). |
-| **Application**    | `Webify\Base\Application`    | Application-level contracts such as `ConfigInterface`. Thin glue; no infrastructure references. |
+| **Application**    | `Webify\Base\Application`    | Use cases and their ports, such as `Assets\PublishAssetsAction` and `Service\ConfigInterface`. Thin glue; no infrastructure references. |
 | **Infrastructure** | `Webify\Base\Infrastructure` | Framework and library implementations — container, kernels, error handling, database repositories, Symfony/League integrations. |
 | **Contract**       | `Webify\Base\Contract`       | Technical utilities and interfaces (e.g. `Collection`, `KeyValueReaderInterface`, `ArraySearchHelper`) that any layer may use. Depends on no layer. |
 
@@ -162,6 +162,12 @@ between layers. The architecture tests will flag violations.
 ```
 src/
 ├── Application/
+│   ├── Assets/
+│   │   ├── ProviderInterface.php            ← A source of browser files
+│   │   ├── PublisherInterface.php           ← Copies one source into the web root
+│   │   ├── ProviderQueryInterface.php       ← Lists the sources to publish
+│   │   ├── PublishAssetsAction.php          ← Publishes every source
+│   │   └── PublishAssetsResult.php          ← What the action reports
 │   └── Service/
 │       └── ConfigInterface.php              ← Application-wide contracts
 │
@@ -204,9 +210,11 @@ src/
     │   │   └── ServiceDefinitions.php
     │   └── PhpDiBuilder.php                ← The default container builder
     ├── Contract/                           ← Infrastructure-level contracts
-    │   ├── Assets/                         ← Import map, owner registry, pipeline, publisher
+    │   ├── Assets/                         ← Import map, owner registry, pipeline
     │   ├── Bootstrap/
-    │   │   └── BootstrapperInterface.php
+    │   │   ├── BootstrapContext.php
+    │   │   ├── ConsoleBootstrapperInterface.php
+    │   │   └── HttpBootstrapperInterface.php
     │   ├── Container/
     │   │   ├── BuilderInterface.php
     │   │   └── DefinitionsInterface.php
@@ -224,7 +232,9 @@ src/
     │   │   └── ServiceInterface.php
     │   ├── Routing/
     │   ├── Template/
-    │   │   ├── Layout.php
+    │   │   ├── DocumentInjectorInterface.php
+    │   │   ├── LayoutResolverInterface.php
+    │   │   ├── LayoutSelection.php
     │   │   ├── RendererInterface.php
     │   │   └── ResolverInterface.php
     │   ├── Theme/
@@ -241,7 +251,9 @@ src/
     ├── Kernel/                             ← Entry points (HTTP, Console)
     │   ├── Http.php
     │   └── Console.php
-    ├── Presentation/Http/                  ← Shared controller base and middleware
+    ├── Presentation/
+    │   ├── Console/Command/                ← PublishAssets, ClearCache, WarmCache, ValidateTheme
+    │   └── Http/                           ← Shared controller base and middleware
     ├── Provider/                           ← Service providers
     │   ├── AssetsDirectory.php
     │   └── Service.php                     ← The kernel's own provider
@@ -267,12 +279,12 @@ step**: every owner ships plain files under a conventional `assets/` directory.
 | **Asset name** | `Infrastructure\ValueObject\Assets\Name` | Parses `owner:path`; validates the id charset and refuses a climbing path. |
 | **Discovery** | `OwnerRegistryInterface` | The ladder, highest priority first: application → active theme → default theme → configured extensions. A theme or extension is discovered at `<root>/assets/`. |
 | **Resolution** | `PipelineInterface` / `NativeModulePipeline` | Turns a name into a URL or an entry-point tag; `<link>` for `.css`, `<script type="module">` for `.js`, `?v=` content hash for cache-busting. |
-| **Import map** | `ImportMapInterface` | Merges each owner's `assets.php` declarations, first declaration wins. |
-| **Publishing** | `PublisherInterface` | Mirrors an owner's source into `public/assets/<hash>/`, fingerprints the source, prunes stale files, and never writes anything executable (`assets.php`, dotfiles, `.php`-like extensions). |
+| **Import map** | `ImportMapInterface` | Merges each owner's `imports.json` declarations, first declaration wins. |
+| **Publishing** | `Application\Assets\PublisherInterface` | Mirrors an owner's source into `public/assets/<hash>/`, fingerprints the source, prunes stale files, and never writes anything executable (`imports.json`, dotfiles, `.php`-like extensions). |
 
 Two directions meet in the registry: **publishing** walks the ladder and copies each
 owner in turn, and **runtime resolution** walks the same ladder and commits to the
-first owner that publishes the file. The application's `assets:publish` command and
+first owner that publishes the file. The kernel's `assets:publish` command and
 `$view->asset()` therefore agree by construction. See
 [guide.md](guide.md#assets) for the developer-facing walkthrough and
 `themes/theme-canvas/docs/ui-contract.md` for the styling contract built on top.
@@ -307,10 +319,10 @@ easy to extend.
 | Pattern                  | Where                                            | Description                                                                                                                                                                                                    |
 |--------------------------|--------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **Adapter**              | `Infrastructure\Service\*`                       | Wraps library classes behind domain interfaces. `SymfonyAsciiSlugify` → `SlugifyInterface`, `SymfonyUlidGenerator` → `UlidGeneratorInterface`, `LeagueDomainEventPublisher` → `DomainEventPublisherInterface`. |
-| **Service Provider**     | `Infrastructure\Provider\*`                      | `getDefinitions()` adds container bindings before the container is built; a separate `BootstrapperInterface` implementation wires routes, middleware, and commands afterwards.                                   |
+| **Service Provider**     | `Infrastructure\Provider\*`                      | `getDefinitions()` adds container bindings before the container is built; a separate HTTP or console bootstrapper wires routes, middleware, and commands afterwards.                                            |
 | **Error Handler**       | `Infrastructure\Contract\Error\ErrorHandlerInterface` | Defines a contract for generating error responses. The HTTP kernel catches exceptions, logs them, and delegates to the `ErrorHandlerInterface` implementation to produce an appropriate response.               |
 | **Builder**              | `Infrastructure\Container\PhpDiBuilder` | Encapsulates the construction of a fully configured PHP-DI container: autowiring, compilation mode, provider loading, and extension discovery.                                                                 |
-| **Invokable Controller** | `Infrastructure\Presentation\Http\Controller\*`  | Controllers are single-action `__invoke(ServerRequestInterface): ResponseInterface` classes. Their only dependency is the PSR-17 factory, injected via constructor.                                             |
+| **Invokable Controller** | `Infrastructure\Presentation\Http\Controller\*`  | Controllers are single-action `__invoke(ServerRequestInterface): ResponseInterface` classes extending the kernel's base `Controller`, which supplies the view and the response plumbing; a page is built with `render()`, already-rendered markup with `html()`. |
 | **Dependency Injection** | `Infrastructure\Container\Definitions\*`         | One definitions class per area of the kernel (HTTP, console, events, logging, services), merged by the kernel's provider.                                                                                      |
 
 ### Contract Layer

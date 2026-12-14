@@ -16,90 +16,97 @@ src/Infrastructure/
   Container/                      # ServiceDefinitions (PHP-DI definitions)
   Provider/                       # Service (app service provider), Assets (the app's
                                   #   own asset provider)
-  Query/                          # ConfigAssetsQuery (discovery delegates to the kernel's
-                                  #   owner ladder)
   Service/                        # ErrorHandler
-  Presentation/Console/Command/   # invocable commands
+  Presentation/Console/Command/   # Home (the skeleton's example command)
   Presentation/Http/Routes.php    # the application's routes
   Presentation/Http/AdminRoutes.php  # admin route group skeleton (add routes here)
-  Presentation/Http/Controller/   # invocable controllers
-src/Application/Assets/           # the publish-assets use case:
-                                  #   PublishAssetsAction (write), PublishAssetsDto/Result,
-                                  #   AssetsQueryInterface + AssetsFilters (read side)
-src/Domain/                       # empty (reserved placeholder)
-templates/                        # app-owned templates: the error view and layouts/,
-                                  #   plus the developer override location
-templates/layouts/                # app-owned chrome (the self-contained error shell)
+  Presentation/Http/Controller/   # invocable controllers (Home, Error)
+src/Application/                  # empty (reserved for use cases)
+src/Domain/                       # empty (reserved for domain rules)
+templates/                        # the developer's override location (plain HTML)
+                                  #   e.g. home.html or error.html wins over a theme
 runtime/                          # cache + logs (gitignored)
 extensions/, themes/              # composer symlinks (installer-paths)
 ```
 
 ## Conventions
 
-- Namespace `App\*` (autoload `App\` → `src/`); tests `App\Test\` → `test/`.- Delivery code lives in `App\Infrastructure\`; `App\Domain\` stays empty. `App\Application\`
-  holds use cases that must not depend on `App\Infrastructure` — the app architecture spec
-  enforces that direction.
-- Controllers/commands are invocable (`__invoke`).
-- Service providers implement `Webify\Base\Infrastructure\Contract\{Provider\ServiceInterface,Bootstrap\BootstrapperInterface}`.
+- Namespace `App\*` (autoload `App\` → `src/`); tests `App\Test\` → `test/`.
+- Delivery code lives in `App\Infrastructure\`; `App\Domain\` and
+  `App\Application\` are empty placeholders. The app architecture spec keeps
+  both layer rules as guardrails: a use case must not depend on any package's
+  Infrastructure.
+- Controllers/commands are invocable (`__invoke`). `Home` is the example; the
+  kernel registers the general commands (`assets:publish`, `assets:watch`,
+  `cache:clear`, `cache:warmup`, `theme:validate`) through its own console
+  bootstrapper. This package's `RegisterConsoleCommands` only adds `app:home`,
+  naming the class and letting the container build it.
+- Service providers implement `Webify\Base\Infrastructure\Contract\Provider\ServiceInterface`;
+  bootstrappers implement `Webify\Base\Infrastructure\Contract\Bootstrap\HttpBootstrapperInterface`,
+  `ConsoleBootstrapperInterface`, or both.
 - New providers must be registered in `config/config.php` `providers` array.
-- New routes go in `src/Infrastructure/Presentation/Http/Routes.php` (application routes)
-  or `AdminRoutes.php` (the admin route-group skeleton); `RegisterRoutes` registers both.
+- New routes go in `src/Infrastructure/Presentation/Http/Routes.php` (application
+  routes) or `AdminRoutes.php` (the admin route-group skeleton); `RegisterRoutes`
+  registers both.
 - The administration area can be placed on a dedicated host via `adminHost` (with
-  optional `adminScheme`/`adminPort`) and/or a custom path via `adminPath`. When a host is
-  configured, the application must serve that host (separate vhost or reverse proxy) —
-  routing remains path-based and host matching is enforced by `Administration::isAdministration()`.
-- `RegisterRoutes` also registers `GET /ui` — the theme's UI reference page (every
-  element, component and `--canvas-*` token in one document) — but **only when
-  `Environment::isDevelopment()`**. It is a development aid, so production must not
-  answer it; the controller is
-  `App\Infrastructure\Presentation\Http\Controller\UiReference`.
-- **`assets:publish` is a required build step.** Publishing is no longer on the request path:
-  `BootstrapperInterface::bootstrap()` implementations do no filesystem work, and
-  the kernel's `Service` only contributes container definitions. `PublishAssets`
-  (`php bin/console assets:publish`) runs `App\Application\Assets\PublishAssetsAction`, which
-  asks `ConfigAssetsQuery` for the providers — and that query now delegates discovery to the
-  kernel's `OwnerRegistryInterface` ladder (application → active theme → default theme →
-  configured extensions), then publishes each through the kernel's `PublisherInterface`.
-  Delegating fixes a latent bug: the old hand-rolled walk asked only for the *active* theme, so
-  the default theme was never published. Owner directories are disjoint (each named by its
-  owner id), so ladder order needs no overwrite caveat — it is only the order the report reads.
-  A deployment that skips the command serves no assets beyond what an earlier publish left in
-  `public/assets/<hash>/`.
-- Published directories are named by `Hash::identity($ownerId)` (crc32, six hex chars) over the
-  owner id alone — `app`, `canvas`, an extension id — never id + name + version;
-  `Owner::fromString($id)->directory()` in the kernel is the one hashing place, so a
-  provider only reports `getId()`. Editing assets or bumping the version reconciles that same
-  directory (the publisher's digest notices the change): no orphaned directories on upgrade and
-  no pruner needed. The id + name + version era left its own directories behind (e.g.
-  `public/assets/9e6c33/`); clearing those is a one-time `rm -rf public/assets/*` before the
-  first republish under the id-only naming.
-- The theme is configured by manifest **id** in `config/config.php` —
-  `'themes' => ['default' => 'canvas']` — and the kernel locates that id by matching each
-  `themes/*/theme.json`'s `id`, so a theme directory's name need not match (the symlink here
-  is `themes/theme-canvas`, the id is `canvas`). A directory path works as a configured value
-  too. The theme's `theme.json` declares the PHP it contributes (an optional
-  `serviceProvider` class) and its `layout` name. It declares **no assets**: every owner's
-  `assets/` directory is discovered conventionally by the kernel, so the manifest has no
-  `vite` section and no build declaration.
-- `RegisterAppAssetsOwner` is the only assets work left at bootstrap, and it writes nothing: it
-  registers `AppAssets` with the kernel's `OwnerRegistryInterface` as the ladder's first
-  rung (`setApplicationProvider()`). Registering is a plain assignment — zero filesystem work,
-  DP4 intact — and publishing still happens only in `assets:publish`.
-- Publishing is **not** wired into Composer. The `post-install-cmd` / `post-update-cmd`
-  hooks were removed deliberately: publishing is a build step that writes into the web root,
-  and a deploy that has not yet run it should fail at request time rather than a `composer
-  install` silently doing filesystem work. `assets-publish` stays available as an explicit
-  script (`composer assets-publish`), and the installer and CI run `php bin/console
-  assets:publish` after installing. A deployment that skips it serves only what an earlier
+  optional `adminScheme`/`adminPort`) and/or a custom path via `adminPath`. When a
+  host is configured, the application must serve that host (separate vhost or
+  reverse proxy) — routing remains path-based and host matching is enforced by
+  `Administration::isAdministration()`.
+- Controllers extend `Webify\Base\Infrastructure\Presentation\Http\Controller\Controller`,
+  which owns the response plumbing, and use its two protected helpers:
+  `render($template, $data, $layout)` builds a document under a layout (default
+  `LayoutSelection::Auto`, the theme's default layout), and `html($body, $status)`
+  wraps already-rendered markup. `ViewInterface::render()` is the only rendering
+  entry point: there is **no** `partial()`, `pushScript()`, `pushStyle()` or
+  `importMap()`. Pages are plain HTML and compose themselves with
+  `data-webify-*` attributes; the import map is injected by the kernel.
+- **Templates are plain HTML.** A page file that fills a theme layout is a
+  fragment with `data-webify-fill`, not a document. A complete document is
+  rendered with `LayoutSelection::None`; the active theme supplies the error
+  page that way, and `app/templates/error.html` (or an extension's copy) wins
+  when a site wants a different one.
+- **The theme is configured by manifest id** in `config/config.php` —
+  `'themes' => ['default' => 'canvas']` — and the kernel locates that id by
+  matching each `themes/*/theme.json`'s `id`, so a theme directory's name need
+  not match (the symlink here is `themes/theme-canvas`, the id is `canvas`). A
+  directory path works too. The manifest declares its `layouts` (identifier,
+  file, regions, optional `templateTypes` and `requiredData`, one `default`);
+  it declares **no PHP** and **no assets**: there is no `serviceProvider`, no
+  `layout` key and no `vite` section. Every owner's `assets/` directory is
+  discovered conventionally.
+- `php bin/console theme:validate <id|path>` checks a manifest and every layout
+  file it names, in both directions: a region marked in only one place fails.
+  Canvas declares `requiredData: ["year"]` on `admin`, so a missing year is
+  caught before its footer is bound. The author contract lives in
+  `app/docs/theme-attributes.md` and `app/docs/theme-authoring.md`.
+- **`assets:publish` is a required build step.** Publishing is not on the request
+  path: bootstrappers do no filesystem work, and the kernel's `Service` only
+  contributes container definitions.
+  The kernel's `Webify\Base\Infrastructure\Presentation\Console\Command\PublishAssets`
+  runs `Webify\Base\Application\Assets\PublishAssetsAction`, which asks
+  `ProviderQueryInterface` for the providers — backed by the kernel's
+  `OwnerRegistryInterface` ladder (application → active theme → default theme →
+  configured extensions) — then publishes each through `PublisherInterface`.
+  A deployment that skips the command serves no assets beyond what an earlier
   publish left in `public/assets/<hash>/`.
-- Controllers extend `Webify\Base\Infrastructure\Presentation\Http\Controller\Controller`, which
-  owns the response plumbing, and render through its protected helpers: `render($template,
-  $data, $layout)` produces a document under a layout (defaulting to `Template\Layout::Theme`), and
-  `html($body, $status)` wraps already-rendered markup. The layout is passed to that one
-  `render()` call and released when it finishes, so a later document in the same process —
-  an error page after a controller's page failed — starts without it. Templates never call
-  `render()` — they compose with `partial()`, which cannot be given a layout, and contribute
-  behaviour with `pushScript()`/`pushStyle()` for the layout to emit.
+- Published directories are named by `Hash::identity($ownerId)` (crc32, six hex
+  chars) over the owner id alone — `app`, `canvas`, an extension id — never
+  id + name + version; `Owner::fromString($id)->directory()` in the kernel is the
+  one hashing place, so a provider only reports `getId()`. Editing assets or
+  bumping the version reconciles that same directory: no orphaned directories on
+  upgrade and no pruner needed.
+- `RegisterAssetsOwner` is the only assets work left at bootstrap, and it writes
+  nothing: it registers `AppAssets` with the kernel's `OwnerRegistryInterface` as
+  the ladder's first rung. Publishing still happens only in `assets:publish`.
+- Publishing is **not** wired into Composer. The `post-install-cmd` /
+  `post-update-cmd` hooks were removed deliberately: publishing writes into the
+  web root, and a deploy that has not run it should fail at request time rather
+  than a `composer install` silently doing filesystem work. `assets-publish` stays
+  available as an explicit script, and the installer and CI run `php bin/console
+  assets:publish` after installing.
+- The application ships only what it owns. `/ui` is gone: the administration is
+  the theme's reference page, and there is no development-only reference route.
 
 ## Comment rules
 
@@ -112,11 +119,12 @@ comment that only restates the code is deleted.
 
 ```bash
 composer test          # PHPUnit
-composer analyse       # PHPStan level 8
+composer analyse       # PHPStan level 10
 composer sniff         # PHP-CS-Fixer dry-run
 composer code-check    # analyse + sniff
 composer code-format   # PHP-CS-Fixer fix
 php -S localhost:8000 -t public/   # dev server
 php bin/console app:home           # CLI smoke test
+php bin/console theme:validate canvas  # check a theme manifest and its layouts
 php bin/console assets:publish     # publish theme + extension + app assets (build step)
 ```
