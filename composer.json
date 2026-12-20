@@ -35,8 +35,7 @@
     "webifycms/dev-tools": "^1.3",
     "phpunit/phpunit": "^13.1",
     "fakerphp/faker": "^1.24",
-    "phpat/phpat": "^0.12",
-    "roave/security-advisories": "dev-latest"
+    "phpat/phpat": "^0.12"
   },
   "repositories": [
     {
