@@ -48,4 +48,28 @@ return [
 	'templates'        => [
 		'path' => dirname(__DIR__) . '/templates',
 	],
+	'database'         => [
+		'illuminate' => [
+			'default'     => 'primary',
+			'connections' => [
+				'primary' => [
+					'driver'    => 'mysql',
+					'host'      => 'localhost',
+					'port'      => $_ENV['DATABASE_PORT'] ?? 3306,
+					'database'  => $_ENV['DATABASE_NAME'] ?? 'webifycms',
+					'username'  => $_ENV['DATABASE_USER'] ?? 'webifycms',
+					'password'  => $_ENV['DATABASE_PASSWORD'] ?? 'webifycms',
+					'charset'   => 'utf8',
+					'collation' => 'utf8_unicode_ci',
+					'prefix'    => '',
+				],
+			],
+			// Where migration history is stored. "connection" is optional; when it is
+			// omitted, migrations use the default database connection.
+			'migrations'  => [
+				'table'      => 'migrations',
+				'connection' => 'primary',
+			],
+		],
+	],
 ];
