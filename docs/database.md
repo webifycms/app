@@ -25,7 +25,7 @@ Database settings live in `config/config.php` under `database.illuminate`.
         'default' => 'primary',
         'connections' => [
             'primary' => [
-                'driver' => 'mysql',
+                'driver' => $_ENV['DATABASE_DRIVER'] ?? null,
                 'host' => $_ENV['DATABASE_HOST'] ?? 'localhost',
                 'port' => $_ENV['DATABASE_PORT'] ?? 3306,
                 'database' => $_ENV['DATABASE_NAME'] ?? 'webifycms',
@@ -33,7 +33,7 @@ Database settings live in `config/config.php` under `database.illuminate`.
                 'password' => $_ENV['DATABASE_PASSWORD'] ?? 'webifycms',
                 'charset' => 'utf8mb4',
                 'collation' => 'utf8mb4_unicode_ci',
-                'prefix' => '',
+                'prefix' => 'webify_',
             ],
         ],
         // Optional. "connection" can be omitted to use the default connection.
@@ -47,7 +47,8 @@ Database settings live in `config/config.php` under `database.illuminate`.
 
 - `default` names the connection used when no name is given.
 - `connections` contains the connection settings passed to Illuminate's
-  connection factory.
+  connection factory. `driver` is required: when `DATABASE_DRIVER` is unset,
+  the first database connection attempt fails instead of assuming `mysql`.
 - `migrations.table` is the table that records which migrations have run. It
   defaults to `migrations`.
 - `migrations.connection` selects the connection used for migration tracking and
